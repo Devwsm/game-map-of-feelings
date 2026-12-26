@@ -92,6 +92,45 @@ function round(cx, cy, r, tile) {
             if (Math.hypot(i - cx, (j - cy) * 1.2) < r + rnd(0.8))
                 map[j][i] = tile;
 }
+// Jalan berkelok bertepi tak beraturan, mengikuti titik-titik.
+function brush(points, r, tile) {
+    points.slice(1).forEach(([x2, y2], i) => {
+        const [x1, y1] = points[i],
+            len = Math.hypot(x2 - x1, y2 - y1);
+        for (let d = 0; d <= len; d += 0.5) {
+            const t = d / len,
+                bend = Math.sin(t * Math.PI) * Math.sin(t * 9 + i) * 1.6;
+            const cx = x1 + (x2 - x1) * t - ((y2 - y1) / len) * bend,
+                cy = y1 + (y2 - y1) * t + ((x2 - x1) / len) * bend;
+            const size = r + rnd(0.7);
+            for (let y = Math.floor(cy - size); y <= cy + size; y++)
+                for (let x = Math.floor(cx - size); x <= cx + size; x++)
+                    if (map[y]?.[x] && Math.hypot(x - cx, y - cy) <= size)
+                        map[y][x] = tile;
+        }
+    });
+}
+let drops = [],
+    sink = 0,
+    loot = [],
+    exitAt = null;
+function splash(x, y, n = 18, color = "#e6fbff") {
+    for (let i = 0; i < n; i++)
+        drops.push({
+            x,
+            y,
+            vx: (Math.random() - 0.5) * 80,
+            vy: -30 - Math.random() * 80,
+            life: 0.7,
+            color,
+        });
+}
+function drown(text) {
+    if (sink) return;
+    sink = 0.8;
+    splash(player.x, player.y, 34);
+    say(text);
+}
 // Benda berdiri digambar sekali, lalu diurutkan menurut posisi y bersama karakter. "#" menandai penghalang.
 function add(img, x, y, solid = true) {
     const thing = { img, x: x * T + 8, y: y * T + 14 };
@@ -410,6 +449,7 @@ function fragment(x, y) {
             progress(total, total);
             add(gate(colorsOf(slug)), x, y - 2, false).spark = colorsOf(slug);
             exit = true;
+            exitAt = [x, y - 2];
             say(`Fragmen Rasa didapat. ${world.ending} Masuki portal pulang.`);
         }
         if (exit && near(x, y - 2)) {
@@ -429,11 +469,11 @@ function fragment(x, y) {
 }
 Object.assign(lamp, { box: [[0, 6, 5]] });
 function pickups(spots, then) {
-    const items = spots.map(([x, y]) => ({
+    const items = (loot = spots.map(([x, y]) => ({
         x,
         y,
         thing: add(gem(accent), x, y, false),
-    }));
+    })));
     progress(0, spots.length);
     return () =>
         items.forEach((item) => {
@@ -521,6 +561,58 @@ const scroll = make(14, 14, (g) => {
     paint(g, "#b5793f", 4, 5, 6, 1);
     paint(g, "#b5793f", 4, 8, 6, 1);
 });
+const nextTarget = () => {
+    if (finished) return exitAt;
+    if (notes[read]) return [notes[read].x, notes[read].y];
+    const left = loot
+        .filter((item) => !item.thing.hidden)
+        .sort(
+            (a, b) =>
+                Math.hypot(a.x * T - player.x, a.y * T - player.y) -
+                Math.hypot(b.x * T - player.x, b.y * T - player.y),
+        )[0];
+    return level.target?.() ?? (left ? [left.x, left.y] : goalAt);
+};
+let shown = "";
+function updateHud() {
+    if (!slug) return;
+    const [title, n, of] = finished
+        ? ["Masuk portal pulang", 1, 1]
+        : read < notes.length
+          ? ["Cari fragmen kenangan", read, notes.length]
+          : [level.task?.() ?? world.mission, count, total];
+    const key = `${title}${n}${of}`;
+    if (key === shown) return;
+    shown = key;
+    $("world-mission").textContent = title;
+    $("quest-count").textContent = `${n} / ${of}`;
+    $("quest-progress-bar").style.width = `${(n / of) * 100}%`;
+}
+function arrow() {
+    const found = slug ? read > 0 : fragments > 0;
+    const aim = slug ? nextTarget() : null;
+    const gatePos = !slug && level.next;
+    const target = aim ?? gatePos;
+    if (!found || !target || (time * 2.5) % 1 > 0.6) return;
+    const dx = target[0] * T + 8 - player.x,
+        dy = target[1] * T + 8 - player.y;
+    if (Math.hypot(dx, dy) < 40) return;
+    ctx.save();
+    ctx.translate(player.x, player.y - 16);
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.beginPath();
+    ctx.moveTo(46, 0);
+    ctx.lineTo(30, -9);
+    ctx.lineTo(34, 0);
+    ctx.lineTo(30, 9);
+    ctx.closePath();
+    ctx.fillStyle = "#fff36b";
+    ctx.strokeStyle = "#3a2038";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+}
 function readNotes() {
     const note = notes[read];
     notes.forEach((n, i) => {
@@ -592,8 +684,10 @@ const worlds = {
         scatter(30, () => bush, ".", false);
         start(17, 17);
         progress(fragments, portals.length);
+        const todo = gates.find((g) => !done.includes(g.key));
         return {
             petals: "#f7a8c4",
+            next: todo && [todo.x, todo.y],
             update() {
                 const hit = gates.find((g) => near(g.x, g.y));
                 if (hit) travel(`${data.hubUrl}/${hit.key}`, colorsOf(hit.key));
@@ -622,39 +716,58 @@ const worlds = {
             add(boat, y % 4 ? 10 : 30, y + 2, false);
             if (y % 12 === 8) add(crate, lane(y) + 1, y + 3, false);
         }
-        const debris = [];
+        const debris = [],
+            whole = map.map((row) => [...row]);
+        let front = null;
         start(20, 74);
         progress(0, 1);
         const goal = fragment(20, 6);
         return {
             tint: "rgb(255 130 60 / .18)",
             petals: "#ffd58a",
-            speed: (dy) => (dy > 0 ? 0.35 : 1),
+            fall: true,
+            restore() {
+                map.forEach((row, y) => row.splice(0, row.length, ...whole[y]));
+                front = null;
+            },
             floor(g) {
                 debris.forEach((d) => {
-                    d.y += 1.2;
+                    d.y += 0.5;
                     d.life--;
-                    if (d.life > 0) paint(g, "#8a4f2c", d.x, d.y, d.w, 3);
+                    if (d.life > 0)
+                        paint(
+                            g,
+                            "#8a4f2c",
+                            d.x,
+                            d.y + Math.sin(d.life) * 1.5,
+                            d.w,
+                            3,
+                        );
                 });
             },
-            update() {
-                const row = Math.floor(player.y / T) + 4;
-                for (let y = row; y < H; y++)
-                    for (let x = 15; x <= 25; x++)
-                        if (
-                            map[y][x] === "b" &&
-                            y > row + ((x * 7) % 4) &&
-                            rnd() < 0.08
-                        ) {
-                            map[y][x] = "w";
-                            debris.push({
-                                x: x * T,
-                                y: y * T,
-                                w: 4 + rnd(10),
-                                life: 40,
-                            });
-                        }
-                debris.splice(0, Math.max(0, debris.length - 80));
+            update(dt) {
+                if (front === null && player.walk) front = 80;
+                if (front !== null && !finished) {
+                    front -= 1.7 * dt;
+                    for (let y = Math.max(9, Math.floor(front)); y < H; y++)
+                        for (let x = 15; x <= 25; x++)
+                            if (
+                                map[y][x] === "b" &&
+                                rnd() < dt * (0.25 + (y - front) * 0.3)
+                            ) {
+                                map[y][x] = "w";
+                                splash(x * T + 8, y * T + 8, 3);
+                                debris.push({
+                                    x: x * T + rnd(6),
+                                    y: y * T,
+                                    w: 4 + rnd(9),
+                                    life: 90,
+                                });
+                            }
+                }
+                debris.splice(0, Math.max(0, debris.length - 90));
+                if (under() === "w")
+                    drown("Byur! Tercebur. Coba lagi dari awal dermaga.");
                 goal();
             },
         };
@@ -710,13 +823,17 @@ const worlds = {
             spots: [0, 1, 2, 3].map(
                 (i) => ends[Math.floor((i * ends.length) / 4)],
             ),
+            speed: () => 1 + read * 0.18,
+            boost: () => read,
             update: goal,
         };
     },
     "tak-mendua"() {
         grid(41, 90, "v");
         const lane = (y) => 20 + Math.round(Math.sin((y - 8) * 0.17) * 8);
-        for (let y = 4; y < 86; y++) area(lane(y) - 1, y, 4, 1, "r");
+        for (let y = 4; y < 86; y++) area(lane(y) - 3, y, 8, 1, "r");
+        for (let y = 14; y < 78; y += 4)
+            area(lane(y) + [-3, 2, -1, 1][(y >> 2) % 4], y, 3, 2, "v");
         [70, 52, 34, 20].forEach((y, i) => {
             const side = i % 2 ? -1 : 1;
             area(side > 0 ? lane(y) : lane(y) - 9, y, 10, 2, "r");
@@ -724,8 +841,8 @@ const worlds = {
                 "Jalan mudah?";
         });
         for (let y = 10; y < 84; y += 7) {
-            lantern(lane(y) - 1, y);
-            add(rock, lane(y + 3) + 2, y + 3);
+            lantern(lane(y) - 3, y);
+            add(rock, lane(y + 2) + [3, -2, 1, -1][y % 4], y + 2);
         }
         start(lane(83), 83);
         progress(0, 1);
@@ -753,7 +870,8 @@ const worlds = {
             },
             update(dt) {
                 wind = Math.sin(time * 0.7);
-                if (!finished && player.y < 80 * T) player.x += wind * 30 * dt;
+                if (!finished && player.y < 80 * T)
+                    player.x += (wind + Math.sin(time * 2.3) * 0.5) * 36 * dt;
                 if (under() === "v")
                     reset(
                         "Terdorong angin dan jatuh. Condongkan jalanmu melawan arah angin.",
@@ -764,35 +882,70 @@ const worlds = {
     },
     "hilang-warasnya"() {
         grid(62, 56, "l");
-        const isle = (x, y, w, h) => {
-            area(x, y, w, h, "r");
-            lantern(x, y);
-            add(rock, x + w - 1, y + h - 1);
-            add(crate, x + w - 1, y);
-        };
-        // Jalur dengan satu celah lava yang harus dilompati.
-        const link = (x, y, w, h) => {
-            area(x, y, w, h, "r");
-            if (w > h) area(x + (w >> 1), y, 1, h, "l");
-            else area(x, y + (h >> 1), w, 1, "l");
+        const isle = (x, y, r) => {
+            round(x, y, r, "r");
+            lantern(x - 2, y - 1);
+            add(rock, x + 2, y + 2);
+            add(crate, x + 2, y - 2);
         };
         [
-            [27, 45, 8, 8],
-            [27, 28, 8, 8],
-            [6, 40, 7, 7],
-            [49, 40, 7, 7],
-            [6, 14, 7, 7],
-            [49, 14, 7, 7],
-            [26, 4, 10, 10],
-        ].forEach((r) => isle(...r));
-        link(30, 36, 2, 9);
-        link(30, 14, 2, 14);
-        link(13, 43, 14, 2);
-        link(35, 43, 14, 2);
-        link(9, 21, 2, 19);
-        link(52, 21, 2, 19);
-        link(13, 17, 17, 2);
-        link(32, 17, 17, 2);
+            [31, 48, 5],
+            [31, 31, 5],
+            [9, 43, 4],
+            [52, 43, 4],
+            [9, 17, 4],
+            [52, 17, 4],
+            [30, 9, 6],
+        ].forEach(([x, y, r]) => isle(x, y, r));
+        [
+            [
+                [31, 48],
+                [30, 31],
+            ],
+            [
+                [30, 31],
+                [32, 9],
+            ],
+            [
+                [31, 48],
+                [21, 46],
+                [9, 43],
+            ],
+            [
+                [31, 48],
+                [42, 39],
+                [52, 43],
+            ],
+            [
+                [9, 43],
+                [13, 30],
+                [9, 17],
+            ],
+            [
+                [52, 43],
+                [47, 30],
+                [52, 17],
+            ],
+            [
+                [9, 17],
+                [19, 14],
+                [30, 11],
+            ],
+            [
+                [52, 17],
+                [41, 20],
+                [31, 11],
+            ],
+        ].forEach((path) => brush(path, 1.3, "r"));
+        // Retakan lava yang harus dilompati.
+        [
+            [27, 39, 9, 1],
+            [27, 21, 9, 1],
+            [19, 41, 1, 10],
+            [43, 35, 1, 10],
+            [6, 29, 12, 1],
+            [43, 29, 12, 1],
+        ].forEach(([x, y, w, h]) => area(x, y, w, h, "l"));
         add(
             make(96, 72, (g) => {
                 for (let i = 0; i < 240; i++)
@@ -915,14 +1068,34 @@ const worlds = {
     },
     ytta() {
         grid(44, 20, "#");
-        area(3, 3, 14, 14, "f");
-        area(26, 3, 14, 14, "d");
-        for (let x = 4; x < 16; x++) add(shelf, x, 4);
+        round(10, 10, 7, "f");
+        round(33, 10, 7, "d");
+        area(5, 4, 11, 4, "f");
+        area(28, 5, 11, 11, "d");
+        brush(
+            [
+                [6, 14],
+                [3, 11],
+                [5, 6],
+            ],
+            1.2,
+            "f",
+        );
+        brush(
+            [
+                [36, 4],
+                [41, 9],
+                [37, 15],
+            ],
+            1.2,
+            "d",
+        );
+        for (let x = 5; x < 16; x++) add(shelf, x, 4);
         [
-            [4, 9],
+            [5, 8],
             [15, 9],
-            [4, 15],
-            [15, 15],
+            [6, 14],
+            [13, 15],
         ].forEach(([x, y]) => lantern(x, y));
         const secret = add(gem("#d98cff"), 12, 4, false);
         secret.y += 1;
@@ -969,13 +1142,24 @@ const worlds = {
         area(4, 4, 36, 17, ".");
         const ledges = [66, 54, 42, 30];
         ledges.forEach((y) => area(0, y, 26, 1, "c"));
-        area(26, 21, 1, 59, "#");
-        area(29, 20, 7, 57, "i");
+        area(25, 21, 1, 59, "#");
+        const chute = (y) => 32 + Math.round(Math.sin(y * 0.2) * 3);
+        for (let y = 20; y < 72; y++)
+            area(chute(y) - 2 - (y % 7 === 0), y, 5 + (y % 5 === 0), 1, "i");
+        round(32, 74, 6, "w");
+        brush(
+            [
+                [chute(71), 70],
+                [32, 75],
+            ],
+            2,
+            "i",
+        );
         const dead = tree(trees.dead);
         for (let y = 24; y < 76; y += 3)
             if (!ledges.some((l) => Math.abs(l - y) < 3))
                 [-4, 4].forEach((d) => add(dead, lane(y) + d, y));
-        for (let y = 30; y < 70; y += 5) add(rock, 30 + ((y * 3) % 5), y);
+        for (let y = 30; y < 70; y += 5) add(rock, chute(y) - 1 + (y % 3), y);
         forest(30, "autumn");
         scatter(120, () => bush, ".", false);
         scatter(20, () => shroom, ".", false);
@@ -985,6 +1169,7 @@ const worlds = {
             if (!jump) jump = 0.75;
         };
         const goal = fragment(32, 75);
+        let wet = false;
         const high = () => player.y < 22 * T || player.x > 27 * T;
         return {
             petals: "#f7a8c4",
@@ -995,15 +1180,30 @@ const worlds = {
                 under() === "i"
                     ? [32, 75]
                     : player.y < 24 * T
-                      ? [32, 22]
+                      ? [chute(22), 22]
                       : [12, 10],
+            task: () =>
+                under() === "i"
+                    ? "Meluncur sampai kolam"
+                    : player.y < 24 * T || player.x > 26 * T
+                      ? "Ke jalur air di timur"
+                      : "Daki: tekan AKSI di tiap tebing",
             update(dt) {
-                if (
-                    under() === "i" &&
-                    player.y < 71 * T &&
-                    open(player.x, player.y + 150 * dt)
-                )
-                    player.y += 150 * dt;
+                const sliding = under() === "i" && player.y < 72 * T;
+                if (sliding) {
+                    if (open(player.x, player.y + 150 * dt))
+                        player.y += 150 * dt;
+                    player.x +=
+                        (chute(Math.floor(player.y / T)) * T + 8 - player.x) *
+                        dt *
+                        1.5;
+                    splash(player.x, player.y + 2, 2);
+                }
+                if (!wet && player.x > 26 * T && player.y > 71 * T) {
+                    wet = true;
+                    splash(player.x, player.y, 60);
+                    say("Byur! Kamu mendarat di kolam.");
+                }
                 goal();
             },
         };
@@ -1020,30 +1220,69 @@ const worlds = {
         scatter(60, () => rock, "s", false);
         scatter(20, () => stump, "s");
         scatter(30, () => cactus, "s", false);
-        const oasis = make(96, 72, (g) => {
-            for (let i = 0; i < 26; i++) {
-                const w = 88 * Math.sin(((i + 1) / 27) * Math.PI);
+        const palm = (g, x, y) => {
+            for (let i = 0; i < 9; i++)
                 paint(
                     g,
-                    i < 3 || i > 22 ? "#f7e3b0" : "#4ad0e8",
-                    48 - w / 2,
-                    44 + i,
-                    w,
-                    1,
+                    i % 2 ? "#8a5a36" : "#a8713f",
+                    x + Math.round(Math.sin(i / 5) * 4),
+                    y - i * 4,
+                    5,
+                    4,
                 );
-            }
-            [18, 74].forEach((x) => {
-                paint(g, "#8a5a36", x, 16, 4, 36);
-                [
-                    [-14, 14],
-                    [-8, 8],
-                    [2, 8],
-                    [6, 14],
-                ].forEach(([dx, dy]) => paint(g, "#2f9e5b", x + dx, dy, 12, 5));
+            [
+                [-1, -0.5],
+                [1, -0.5],
+                [-1, 0.2],
+                [1, 0.2],
+                [-0.3, -1],
+                [0.4, -0.9],
+            ].forEach(([dx, dy], k) => {
+                for (let i = 1; i < 14; i++)
+                    paint(
+                        g,
+                        k % 2 ? "#2f9e5b" : "#1f7a4a",
+                        x + 5 + dx * i,
+                        y - 36 + dy * i + (i * i) / 14,
+                        4,
+                        Math.max(1, 5 - i / 3),
+                    );
             });
-            paint(g, "#fff", 34, 54, 14, 1);
-            paint(g, "#fff", 52, 62, 10, 1);
+            paint(g, "#6b4330", x + 3, y - 34, 4, 4);
+            paint(g, "#6b4330", x + 7, y - 33, 4, 4);
+        };
+        const oasis = make(112, 88, (g) => {
+            [
+                ["#f7e3b0", 108],
+                ["#7fdbe0", 98],
+                ["#3fb8d0", 82],
+                ["#2a93b8", 56],
+            ].forEach(([color, wide], ring) => {
+                for (let i = 0; i < 36 - ring * 7; i++) {
+                    const w =
+                        wide *
+                            Math.sin(
+                                ((i + 0.7) / (36.4 - ring * 7)) * Math.PI,
+                            ) **
+                                0.6 +
+                        Math.sin(i * 1.7 + ring) * 4;
+                    paint(g, color, 56 - w / 2, 50 + ring * 3 + i, w, 1);
+                }
+            });
+            [
+                [30, 62],
+                [68, 74],
+                [74, 60],
+            ].forEach(([x, y]) => {
+                paint(g, "#4f9a45", x, y, 9, 4);
+                paint(g, "#ff9fc0", x + 3, y - 2, 3, 3);
+            });
+            paint(g, "#e8ffff", 44, 68, 16, 1);
+            paint(g, "#e8ffff", 56, 78, 10, 1);
+            palm(g, 14, 54);
+            palm(g, 84, 50);
         });
+        add(oasis, 40, 36, false);
         const mirages = [
             [10, 9],
             [38, 28],
@@ -1060,6 +1299,7 @@ const worlds = {
         progress(0, 3);
         return {
             petals: "#f6d08a",
+            target: () => (goal ? [40, 34] : route[count]),
             floor(g) {
                 if (count >= 3 || goal) return;
                 const [x, y] = route[count],
@@ -1109,14 +1349,33 @@ const worlds = {
     "sorak-sepi"() {
         grid(30, 44, "v");
         [
-            [13, 32, 4, 10],
-            [5, 32, 12, 3],
-            [5, 22, 3, 13],
-            [5, 22, 19, 3],
-            [21, 14, 3, 11],
-            [12, 14, 12, 3],
-            [12, 8, 4, 9],
-        ].forEach((r) => area(...r, "r"));
+            [
+                [14, 41],
+                [15, 33],
+                [6, 33],
+            ],
+            [
+                [6, 33],
+                [7, 23],
+            ],
+            [
+                [7, 23],
+                [16, 21],
+                [22, 23],
+            ],
+            [
+                [22, 23],
+                [21, 15],
+            ],
+            [
+                [21, 15],
+                [13, 15],
+            ],
+            [
+                [13, 15],
+                [14, 8],
+            ],
+        ].forEach((path) => brush(path, 1.4, "r"));
         area(8, 3, 12, 6, "f");
         [
             [9, 4],
@@ -1139,8 +1398,9 @@ const worlds = {
         const goal = fragment(14, 6);
         return {
             eye: () => {
+                const phase = (time % 4.5) / 0.8;
                 const blink =
-                    time % 4 > 3.7 ? Math.abs((time % 4) - 3.85) / 0.15 : 1;
+                    phase < 1 ? (1 + Math.cos(phase * Math.PI * 2)) / 2 : 1;
                 return Math.max(
                     0.12,
                     blink * (1 - Math.min(0.7, (time - pulse) * 0.25)),
@@ -1306,6 +1566,27 @@ function render() {
                 ctx.globalAlpha *= 0.45;
             if (t.locked) ctx.globalAlpha = 0.25;
             if (t.hero) {
+                if (sink) return;
+                const boost = level.boost?.() ?? 0;
+                if (boost) {
+                    for (let i = 1; i <= boost; i++)
+                        paint(
+                            ctx,
+                            `rgb(255 243 107 / ${0.5 - i * 0.09})`,
+                            player.x + (player.left ? 8 + i * 7 : -14 - i * 7),
+                            player.y - 8 - i * 4,
+                            7,
+                            2,
+                        );
+                    ctx.font = "8px monospace";
+                    ctx.textAlign = "center";
+                    ctx.fillStyle = "#fff36b";
+                    ctx.fillText(
+                        "»".repeat(boost) + " cepat",
+                        player.x,
+                        player.y - 46,
+                    );
+                }
                 const lift = jump ? Math.sin((jump / 0.75) * Math.PI) * 18 : 0;
                 paint(
                     ctx,
@@ -1368,6 +1649,8 @@ function render() {
                 ctx.fillText(t.name, t.x, t.y - 50);
             }
         });
+    drops.forEach((d) => paint(ctx, d.color, d.x, d.y, 2, 2));
+    arrow();
     if (level.tint) paint(ctx, level.tint, cx, cy, view.width, view.height);
     ctx.globalCompositeOperation = "lighter";
     glows.forEach(({ x: gx, y: gy, r, color, fly }) => {
@@ -1720,15 +2003,32 @@ function frame(now) {
         const x =
             stick.x + pressed("d", "arrowright") - pressed("a", "arrowleft");
         const y = stick.z + pressed("s", "arrowdown") - pressed("w", "arrowup");
-        const step =
-            (90 * dt * (level.speed?.(y) ?? 1)) / Math.max(1, Math.hypot(x, y));
+        const step = sink
+            ? 0
+            : (90 * dt * (level.speed?.(y) ?? 1)) /
+              Math.max(1, Math.hypot(x, y));
         if (open(player.x + x * step, player.y)) player.x += x * step;
         if (open(player.x, player.y + y * step)) player.y += y * step;
         if (x) player.left = x < 0;
         player.walk = x || y ? player.walk + dt : 0;
         jump = Math.max(0, jump - dt);
+        if (sink) {
+            sink = Math.max(0, sink - dt);
+            if (!sink) {
+                level.restore?.();
+                Object.assign(player, spawn);
+                jump = 0;
+            }
+        }
+        drops = drops.filter((d) => (d.life -= dt) > 0);
+        drops.forEach((d) => {
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+            d.vy += 260 * dt;
+        });
         readNotes();
         readPapers();
+        updateHud();
         level.update(dt);
     }
     render();
