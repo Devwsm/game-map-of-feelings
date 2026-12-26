@@ -113,7 +113,92 @@ function brush(points, r, tile) {
 let drops = [],
     sink = 0,
     loot = [],
-    exitAt = null;
+    exitAt = null,
+    audio = null,
+    muted = false,
+    lastSound = {};
+try {
+    muted = localStorage.getItem("mof-mute") === "1";
+} catch {
+    /* suara tetap aktif */
+}
+// [frekuensi awal, akhir, durasi, volume, bentuk gelombang atau 'noise', jeda]
+const SFX = {
+    step: [[700, 300, 0.05, 0.12, "noise"]],
+    wood: [
+        [190, 90, 0.07, 0.14, "triangle"],
+        [1200, 500, 0.03, 0.06, "noise"],
+    ],
+    grass: [[3200, 1800, 0.07, 0.07, "noise"]],
+    bump: [[130, 45, 0.14, 0.3, "square"]],
+    jump: [[220, 620, 0.18, 0.12, "square"]],
+    land: [[150, 60, 0.1, 0.22, "triangle"]],
+    splash: [
+        [1600, 250, 0.45, 0.35, "noise"],
+        [500, 150, 0.2, 0.15, "sine", 0.05],
+    ],
+    sinking: [
+        [300, 90, 0.18, 0.15, "sine", 0.25],
+        [240, 70, 0.18, 0.13, "sine", 0.45],
+        [200, 60, 0.2, 0.1, "sine", 0.62],
+    ],
+    fall: [[900, 80, 0.75, 0.14, "square"]],
+    sizzle: [[5000, 2500, 0.6, 0.18, "noise"]],
+    crack: [[900, 120, 0.12, 0.12, "noise"]],
+    pickup: [
+        [660, 660, 0.09, 0.12, "square"],
+        [880, 880, 0.09, 0.12, "square", 0.08],
+        [1320, 1320, 0.16, 0.12, "square", 0.16],
+    ],
+    portal: [[120, 900, 0.8, 0.14, "sawtooth"]],
+    win: [
+        [523, 523, 0.15, 0.14, "square"],
+        [659, 659, 0.15, 0.14, "square", 0.14],
+        [784, 784, 0.15, 0.14, "square", 0.28],
+        [1046, 1046, 0.4, 0.14, "square", 0.42],
+    ],
+};
+function sfx(name, gap = 0) {
+    if (
+        !audio ||
+        muted ||
+        (gap && audio.currentTime - (lastSound[name] ?? -9) < gap)
+    )
+        return;
+    lastSound[name] = audio.currentTime;
+    SFX[name].forEach(([from, to, dur, vol, type, wait = 0]) => {
+        const at = audio.currentTime + wait,
+            gain = audio.createGain();
+        gain.gain.setValueAtTime(vol, at);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + dur);
+        let source, pitch;
+        if (type === "noise") {
+            const buffer = audio.createBuffer(
+                1,
+                Math.ceil(audio.sampleRate * dur),
+                audio.sampleRate,
+            );
+            buffer.getChannelData(0).forEach((_, i, data) => {
+                data[i] = Math.random() * 2 - 1;
+            });
+            source = audio.createBufferSource();
+            source.buffer = buffer;
+            const filter = audio.createBiquadFilter();
+            pitch = filter.frequency;
+            source.connect(filter).connect(gain);
+        } else {
+            source = audio.createOscillator();
+            source.type = type;
+            pitch = source.frequency;
+            source.connect(gain);
+        }
+        pitch.setValueAtTime(from, at);
+        pitch.exponentialRampToValueAtTime(to, at + dur);
+        gain.connect(audio.destination);
+        source.start(at);
+        source.stop(at + dur);
+    });
+}
 function splash(x, y, n = 18, color = "#e6fbff") {
     for (let i = 0; i < n; i++)
         drops.push({
@@ -125,10 +210,22 @@ function splash(x, y, n = 18, color = "#e6fbff") {
             color,
         });
 }
-function drown(text) {
+function drown(text, kind = "splash") {
     if (sink) return;
-    sink = 0.8;
-    splash(player.x, player.y, 34);
+    sink = 0.9;
+    splash(
+        player.x,
+        player.y,
+        34,
+        { splash: "#e6fbff", lava: "#ffb04a", fall: "#8a93b8" }[kind],
+    );
+    if (kind === "lava") {
+        sfx("sizzle");
+        sfx("sinking");
+    } else if (kind === "splash") {
+        sfx("splash");
+        sfx("sinking");
+    } else sfx("fall");
     say(text);
 }
 // Benda berdiri digambar sekali, lalu diurutkan menurut posisi y bersama karakter. "#" menandai penghalang.
@@ -439,6 +536,7 @@ function fragment(x, y) {
         item.locked = read < notes.length;
         if (!finished && !item.locked && near(x, y)) {
             finished = true;
+            sfx("win");
             item.hidden = true;
             if (!done.includes(slug)) done.push(slug);
             try {
@@ -479,6 +577,7 @@ function pickups(spots, then) {
         items.forEach((item) => {
             if (item.thing.hidden || !near(item.x, item.y)) return;
             item.thing.hidden = true;
+            sfx("pickup");
             progress(count + 1, total);
             if (count === total) then();
         });
@@ -509,7 +608,7 @@ function readPapers() {
         const next = notes[read];
         const aim = next ? [next.x, next.y] : (level.target?.() ?? goalAt);
         say(
-            `PANDUAN: ${GUIDE[slug] ?? GUIDE["pesan-rindu"]}${aim ? ` Tujuan berikutnya: ${compass(aim)}.` : ""}`,
+            `PANDUAN: ${GUIDE[slug ?? "hub"] ?? GUIDE["pesan-rindu"]}${aim ? ` Tujuan berikutnya: ${compass(aim)}.` : ""}`,
         );
     }
     reading = hit;
@@ -561,6 +660,164 @@ const scroll = make(14, 14, (g) => {
     paint(g, "#b5793f", 4, 5, 6, 1);
     paint(g, "#b5793f", 4, 8, 6, 1);
 });
+// ---- papan misi dan kartu pencapaian ----
+let cam = [0, 0];
+function modal(title) {
+    paused = true;
+    keys.clear();
+    const veil = document.createElement("div"),
+        box = document.createElement("div");
+    veil.style.cssText =
+        "position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#0b0920d9;padding:12px";
+    box.style.cssText =
+        "max-width:640px;width:100%;max-height:92vh;overflow:auto;background:#1c1836;border:3px solid #f4c56b;color:#f7ecd6;padding:16px;text-align:center";
+    box.append(
+        Object.assign(document.createElement("h2"), { textContent: title }),
+    );
+    veil.append(box);
+    $("game-shell").append(veil);
+    const close = () => {
+        veil.remove();
+        paused = false;
+    };
+    return { box, close };
+}
+function missionBoard() {
+    const { box, close } = modal(`Papan Misi (${fragments}/${portals.length})`);
+    portals.forEach((key) => {
+        const row = document.createElement("p"),
+            ok = done.includes(key);
+        row.style.cssText = `text-align:left;margin:6px 0;padding:8px;border-left:6px solid ${colorsOf(key)[0]};background:#ffffff0d`;
+        row.append(
+            Object.assign(document.createElement("strong"), {
+                textContent: `${ok ? "✔" : "□"} ${all[key].title}: `,
+            }),
+            GUIDE[key] ?? all[key].mission,
+        );
+        box.append(row);
+    });
+    if (complete)
+        box.append(
+            button("Lihat pencapaian", "margin:6px", () => {
+                close();
+                achievement();
+            }),
+        );
+    box.append(button("Tutup", "margin:6px", close));
+}
+const load = (src) =>
+    new Promise((ok) => {
+        const img = new Image();
+        img.onload = () => ok(img);
+        img.onerror = () => ok(null);
+        img.src = src;
+    });
+async function card(tall) {
+    const c = Object.assign(document.createElement("canvas"), {
+        width: tall ? 1080 : 1920,
+        height: tall ? 1920 : 1080,
+    });
+    const g = c.getContext("2d"),
+        w = c.width;
+    const fill = g.createLinearGradient(0, 0, w, c.height);
+    ["#17133a", "#4a2a6b", "#b0487a", "#f4a15b"].forEach((color, i) =>
+        fill.addColorStop(i / 3, color),
+    );
+    g.fillStyle = fill;
+    g.fillRect(0, 0, w, c.height);
+    const arts = await Promise.all(
+        portals.map((key) => load(`${data.assets.artwork}/${key}.webp`)),
+    );
+    const size = tall ? 300 : 270,
+        gap = 20,
+        left = tall ? (w - size * 3 - gap * 2) / 2 : 90,
+        top = tall ? 470 : 115;
+    arts.forEach((art, i) => {
+        if (art)
+            g.drawImage(
+                art,
+                left + (i % 3) * (size + gap),
+                top + Math.floor(i / 3) * (size + gap),
+                size,
+                size,
+            );
+    });
+    const x = tall ? w / 2 : 1450,
+        y = tall ? 190 : 270;
+    g.textAlign = "center";
+    g.fillStyle = "#fff6dc";
+    const line = (text, dy, px) => {
+        g.font = `bold ${px}px 'Pixelify Sans', monospace`;
+        g.fillText(text, x, y + dy, tall ? 1000 : 780);
+    };
+    line("MAP OF FEELINGS", 0, 90);
+    line("Semua 9 Fragmen Rasa terkumpul", 90, 46);
+    line("Penjelajah Perasaan", 165, 62);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(hero, 0, 0, 32, 47, x - 128, tall ? 1430 : 480, 256, 376);
+    line("game.mapoffeelings.com", tall ? 1660 : 700, 40);
+    return c;
+}
+function achievement() {
+    const { box, close } = modal("Pencapaian terbuka!");
+    const preview = document.createElement("img");
+    preview.style.cssText =
+        "display:block;margin:auto;max-width:100%;max-height:50vh";
+    let file = null;
+    const draw = async (tall) => {
+        const canvas = await card(tall);
+        canvas.toBlob((blob) => {
+            file = new File(
+                [blob],
+                `map-of-feelings-${tall ? "potret" : "lanskap"}.png`,
+                { type: "image/png" },
+            );
+            preview.src = canvas.toDataURL();
+        });
+    };
+    const save = () => {
+        if (!file) return;
+        const link = Object.assign(document.createElement("a"), {
+            href: URL.createObjectURL(file),
+            download: file.name,
+        });
+        link.click();
+    };
+    const share = () => {
+        if (file && navigator.canShare?.({ files: [file] }))
+            navigator
+                .share({
+                    files: [file],
+                    text: "Aku sudah menjelajahi Map of Feelings! game.mapoffeelings.com",
+                })
+                .catch(() => {});
+        else save();
+    };
+    box.append(
+        preview,
+        button("Potret", "margin:4px", () => draw(true)),
+        button("Lanskap", "margin:4px", () => draw(false)),
+        button("Bagikan", "margin:4px", share),
+        button("Unduh", "margin:4px", save),
+        button("Tutup", "margin:4px", close),
+    );
+    sfx("win");
+    draw(innerHeight > innerWidth);
+}
+const atBoard = () => !slug && near(29, 24, 3);
+view.addEventListener("click", (e) => {
+    const k = innerWidth / view.width;
+    if (
+        !slug &&
+        !paused &&
+        Math.hypot(
+            e.clientX / k + cam[0] - (29 * T + 8),
+            e.clientY / k + cam[1] - (23 * T - 6),
+        ) < 36
+    )
+        missionBoard();
+});
+
 const nextTarget = () => {
     if (finished) return exitAt;
     if (notes[read]) return [notes[read].x, notes[read].y];
@@ -588,23 +845,79 @@ function updateHud() {
     $("quest-count").textContent = `${n} / ${of}`;
     $("quest-progress-bar").style.width = `${(n / of) * 100}%`;
 }
+let trail = [],
+    trailAt = -1;
+function route([tx, ty]) {
+    const begin = [Math.floor(player.x / T), Math.floor(player.y / T)];
+    const from = new Map([[begin.join(), null]]),
+        queue = [begin];
+    for (const [x, y] of queue) {
+        if (x === tx && y === ty) break;
+        [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+        ].forEach(([a, b]) => {
+            const t = map[y + b]?.[x + a],
+                key = `${x + a},${y + b}`;
+            if (
+                t &&
+                t[0] !== "#" &&
+                (TILE[t][2] || "cl".includes(t)) &&
+                !from.has(key) &&
+                !blocked((x + a) * T + 8, (y + b) * T + 12)
+            ) {
+                from.set(key, `${x},${y}`);
+                queue.push([x + a, y + b]);
+            }
+        });
+    }
+    const path = [];
+    for (let key = `${tx},${ty}`; from.get(key); key = from.get(key))
+        path.unshift(key.split(",").map(Number));
+    return path.length ? path : [[tx, ty]];
+}
 function arrow() {
-    const found = slug ? read > 0 : fragments > 0;
-    const aim = slug ? nextTarget() : null;
-    const gatePos = !slug && level.next;
-    const target = aim ?? gatePos;
-    if (!found || !target || (time * 2.5) % 1 > 0.6) return;
-    const dx = target[0] * T + 8 - player.x,
-        dy = target[1] * T + 8 - player.y;
-    if (Math.hypot(dx, dy) < 40) return;
+    const target = slug
+        ? read > 0
+            ? nextTarget()
+            : null
+        : fragments > 0 && level.next;
+    if (!target) return;
+    if (time - trailAt > 0.4 || time < trailAt) {
+        trail = route(target);
+        trailAt = time;
+    }
+    let prev = [player.x, player.y];
+    const dots = [];
+    trail.slice(0, 9).forEach(([x, y]) => {
+        const next = [x * T + 8, y * T + 8];
+        dots.push([(prev[0] + next[0]) / 2, (prev[1] + next[1]) / 2], next);
+        prev = next;
+    });
+    dots.slice(2).forEach(([x, y], i) => {
+        const on = Math.floor(time * 7 - i) % 4 === 0;
+        paint(ctx, "#3a2038", x - 2, y - 2, 4, 4);
+        paint(
+            ctx,
+            on ? "#ffffff" : "#fff36b",
+            x - 1,
+            y - 1,
+            on ? 3 : 2,
+            on ? 3 : 2,
+        );
+    });
+    const tip = dots.at(-1),
+        back = dots.at(-2);
+    if (!tip || (time * 2.5) % 1 > 0.7) return;
     ctx.save();
-    ctx.translate(player.x, player.y - 16);
-    ctx.rotate(Math.atan2(dy, dx));
+    ctx.translate(...tip);
+    ctx.rotate(Math.atan2(tip[1] - back[1], tip[0] - back[0]));
     ctx.beginPath();
-    ctx.moveTo(46, 0);
-    ctx.lineTo(30, -9);
-    ctx.lineTo(34, 0);
-    ctx.lineTo(30, 9);
+    ctx.moveTo(9, 0);
+    ctx.lineTo(1, -5);
+    ctx.lineTo(1, 5);
     ctx.closePath();
     ctx.fillStyle = "#fff36b";
     ctx.strokeStyle = "#3a2038";
@@ -621,24 +934,47 @@ function readNotes() {
     if (!note || !near(note.x, note.y)) return;
     note.thing.hidden = true;
     read++;
+    sfx("pickup");
     say(`Kenangan ${read}/${notes.length}: ${note.text}`);
 }
 
 const worlds = {
     hub() {
-        grid(34, 30, "w");
-        round(17, 15, 15, ".");
-        round(17, 15, 6, "p");
-        area(16, 3, 3, 24, "p");
-        area(3, 14, 28, 3, "p");
+        grid(50, 44, "w");
+        round(25, 22, 22, ".");
+        round(25, 23, 9, "p");
+        brush(
+            [
+                [25, 5],
+                [25, 40],
+            ],
+            1.6,
+            "p",
+        );
+        brush(
+            [
+                [5, 22],
+                [45, 22],
+            ],
+            1.6,
+            "p",
+        );
         const list = complete
             ? [...portals, ...Object.keys(data.bonus)]
             : portals;
         const gates = list.map((key, i) => {
             const a = (i / list.length) * 6.283 + 0.35,
-                x = Math.round(17 + Math.sin(a) * 11),
-                y = Math.round(15 + Math.cos(a) * 9);
-            area(x - 1, y - 1, 3, 3, "p");
+                x = Math.round(25 + Math.sin(a) * 17),
+                y = Math.round(22 + Math.cos(a) * 13);
+            brush(
+                [
+                    [25, 23],
+                    [x, y + 1],
+                ],
+                1.1,
+                "p",
+            );
+            area(x - 2, y - 1, 5, 3, "p");
             const door = add(gate(colorsOf(key)), x, y, false);
             door.name = all[key].title;
             door.spark = colorsOf(key);
@@ -668,25 +1004,54 @@ const worlds = {
                 }),
                 [0, 30, 26],
             ),
-            17,
-            13,
+            25,
+            19,
         );
-        if (fragments) glow(17, 8, 2 + fragments / 2);
+        if (fragments) glow(25, 14, 2 + fragments / 2);
         [
-            [14, 12],
-            [20, 12],
-            [14, 18],
-            [20, 18],
+            [20, 19],
+            [30, 19],
+            [19, 27],
+            [31, 27],
         ].forEach(([x, y]) => lantern(x, y));
-        forest(34, "sakura");
+        add(
+            boxed(
+                make(52, 40, (g) => {
+                    paint(g, "#4a2a1a", 5, 22, 5, 18);
+                    paint(g, "#4a2a1a", 42, 22, 5, 18);
+                    paint(g, "#8a5a36", 0, 2, 52, 26);
+                    paint(g, "#b5793f", 3, 5, 46, 20);
+                    [8, 13, 18].forEach((y, i) => {
+                        paint(g, "#fff1c9", 7 + i, y, 6, 3);
+                        paint(g, "#fff1c9", 17 + i, y, 26 - i * 3, 3);
+                    });
+                }),
+                [-18, 6, 6],
+                [18, 6, 6],
+            ),
+            29,
+            23,
+        );
+        glow(29, 23, 3);
+        forest(60, "sakura");
         scatter(6, () => crate);
         scatter(10, () => shroom, ".", false);
         scatter(30, () => bush, ".", false);
-        start(17, 17);
+        start(25, 25);
         progress(fragments, portals.length);
         const todo = gates.find((g) => !done.includes(g.key));
         return {
             petals: "#f7a8c4",
+            floor(g) {
+                g.font = "8px monospace";
+                g.textAlign = "center";
+                g.fillStyle = "#3a2038";
+                g.fillText(
+                    "PAPAN MISI · AKSI / ketuk",
+                    29 * T + 8,
+                    23 * T + 24,
+                );
+            },
             next: todo && [todo.x, todo.y],
             update() {
                 const hit = gates.find((g) => near(g.x, g.y));
@@ -757,6 +1122,7 @@ const worlds = {
                             ) {
                                 map[y][x] = "w";
                                 splash(x * T + 8, y * T + 8, 3);
+                                sfx("crack", 0.25);
                                 debris.push({
                                     x: x * T + rnd(6),
                                     y: y * T,
@@ -873,8 +1239,9 @@ const worlds = {
                 if (!finished && player.y < 80 * T)
                     player.x += (wind + Math.sin(time * 2.3) * 0.5) * 36 * dt;
                 if (under() === "v")
-                    reset(
+                    drown(
                         "Terdorong angin dan jatuh. Condongkan jalanmu melawan arah angin.",
+                        "fall",
                     );
                 goal();
             },
@@ -967,7 +1334,10 @@ const worlds = {
         start(31, 50);
         progress(0, 1);
         onAct = () => {
-            if (!jump) jump = 0.75;
+            if (!jump) {
+                jump = 0.75;
+                sfx("jump");
+            }
         };
         const goal = fragment(30, 10);
         return {
@@ -982,7 +1352,10 @@ const worlds = {
             ],
             update() {
                 if (!jump && under() === "l")
-                    reset("Tercebur. Tekan Space atau AKSI sebelum celah.");
+                    drown(
+                        "Tercebur ke lava. Tekan Space atau AKSI sebelum celah.",
+                        "lava",
+                    );
                 goal();
             },
         };
@@ -1166,7 +1539,10 @@ const worlds = {
         start(lane(76), 76);
         progress(0, 1);
         onAct = () => {
-            if (!jump) jump = 0.75;
+            if (!jump) {
+                jump = 0.75;
+                sfx("jump");
+            }
         };
         const goal = fragment(32, 75);
         let wet = false;
@@ -1429,7 +1805,7 @@ const ENDS = {
     "sorak-sepi": [14, 7],
     "sumpah-percuma": [22, 6],
 };
-if (!slug) papers = [{ thing: add(paper, 18, 18, false) }];
+if (!slug) papers = [{ thing: add(paper, 22, 26, false) }];
 if (ENDS[slug]) story(...ENDS[slug]);
 const foot = (x, y) => {
     const t = map[Math.floor(y / T)]?.[Math.floor(x / T)];
@@ -1459,6 +1835,7 @@ function render() {
         Math.max(0, Math.min(H * T - view.height, player.y - view.height / 2)),
     );
     paint(ctx, sky, 0, 0, view.width, view.height);
+    cam = [cx, cy];
     ctx.save();
     ctx.translate(-cx, -cy);
     for (let y = Math.floor(cy / T); y <= (cy + view.height) / T; y++) {
@@ -1566,7 +1943,16 @@ function render() {
                 ctx.globalAlpha *= 0.45;
             if (t.locked) ctx.globalAlpha = 0.25;
             if (t.hero) {
-                if (sink) return;
+                if (sink) {
+                    const k = Math.max(0, sink - 0.2) / 0.7;
+                    ctx.save();
+                    ctx.translate(player.x, player.y - 10);
+                    ctx.rotate((1 - k) * 5);
+                    ctx.scale(k, k);
+                    ctx.drawImage(hero, 0, 0, 32, 47, -16, -24, 32, 47);
+                    ctx.restore();
+                    return;
+                }
                 const boost = level.boost?.() ?? 0;
                 if (boost) {
                     for (let i = 1; i <= boost; i++)
@@ -1736,7 +2122,10 @@ const stick = { x: 0, z: 0 };
 addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
     if (key.startsWith("arrow") || key === " ") e.preventDefault();
-    if ((key === "e" || key === " ") && !e.repeat && !paused) onAct();
+    if ((key === "e" || key === " ") && !e.repeat && !paused) {
+        if (atBoard()) missionBoard();
+        else onAct();
+    }
     keys.add(key);
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
@@ -1767,7 +2156,9 @@ pad.addEventListener("pointermove", drag);
     }),
 );
 $("action-button").addEventListener("click", () => {
-    if (!paused) onAct();
+    if (paused) return;
+    if (atBoard()) missionBoard();
+    else onAct();
 });
 
 const show = (id, open) => {
@@ -1845,6 +2236,7 @@ let leaving = false;
 function travel(url, colors) {
     if (leaving) return;
     leaving = paused = true;
+    sfx("portal");
     keys.clear();
     player.walk = 0;
     music.pause();
@@ -1870,9 +2262,27 @@ addEventListener("pageshow", (e) => {
     if (e.persisted) location.reload();
 });
 
+const sound = button(
+    muted ? "Suara: mati" : "Suara: nyala",
+    "position:absolute;right:18px;top:166px;z-index:4;font-size:11px",
+    () => {
+        muted = !muted;
+        sound.textContent = muted ? "Suara: mati" : "Suara: nyala";
+        try {
+            localStorage.setItem("mof-mute", muted ? "1" : "0");
+        } catch {
+            /* tidak tersimpan */
+        }
+        if (muted) music.pause();
+        else play();
+    },
+);
+$("game-shell").append(sound);
 $("story-close").addEventListener("click", () => {
     show("story-panel", false);
-    play();
+    audio ??= new AudioContext();
+    if (!muted) play();
+    if (!slug && complete) achievement();
 });
 $("map-button").addEventListener("click", () => show("map-panel", true));
 $("map-close").addEventListener("click", () => show("map-panel", false));
@@ -2007,11 +2417,24 @@ function frame(now) {
             ? 0
             : (90 * dt * (level.speed?.(y) ?? 1)) /
               Math.max(1, Math.hypot(x, y));
+        const from = { x: player.x, y: player.y },
+            wasUp = jump > 0;
         if (open(player.x + x * step, player.y)) player.x += x * step;
         if (open(player.x, player.y + y * step)) player.y += y * step;
         if (x) player.left = x < 0;
         player.walk = x || y ? player.walk + dt : 0;
         jump = Math.max(0, jump - dt);
+        if (wasUp && !jump) sfx("land");
+        const moved = player.x !== from.x || player.y !== from.y;
+        if (!sink && (x || y) && !moved) sfx("bump", 0.4);
+        if (moved && !jump) {
+            const tile =
+                map[Math.floor(player.y / T)]?.[Math.floor(player.x / T)];
+            sfx(
+                "bf".includes(tile) ? "wood" : tile === "." ? "grass" : "step",
+                0.27,
+            );
+        }
         if (sink) {
             sink = Math.max(0, sink - dt);
             if (!sink) {
