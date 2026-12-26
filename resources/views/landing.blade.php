@@ -21,7 +21,8 @@
         <h1><img src="{{ asset('assets/logo/logo-map-of-feelings.svg') }}" alt="Map of Feelings"></h1>
         <p>Sepuluh lagu, sepuluh pulau. Pilih satu dan lihat tanahnya.</p>
         <ul class="sea">
-            @foreach (config('songs') as $slug => $title)
+            @foreach (config('songs') as $slug => $song)
+                @php($title = $song['title'])
                 <li>
                     <button type="button" class="isle" data-title="{{ $title }}"
                         data-url="{{ route('explore', $slug) }}" data-art="{{ asset("assets/artwork/$slug.webp") }}">
