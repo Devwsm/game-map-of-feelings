@@ -1,20 +1,33 @@
-# Aturan project
+# Aturan project — Map of Feelings
+
+## Arah produk
+
+- Campaign game mini 3D pixel exploration untuk album Map of Feelings — Whisnu Santika.
+- Pertahankan hubungan antara warna/artwork album dan suasana tiap dunia.
+- Hub: Kepulauan Mula. Sepuluh dunia utama mengikuti urutan tracklist. Sumpah Percuma adalah epilog rahasia, bukan pengganti lagu utama.
+- Cerita, dialog, dan misi adalah interpretasi kreatif; jangan menyalin lirik atau mengklaimnya sebagai cerita resmi artis.
 
 ## Teknis
 
-- Laravel + Vite, target shared hosting; tanpa database, queue, atau proses daemon.
-- Ringan: halaman disajikan server apa adanya, 3D dipra-render jadi gambar, audio diunduh hanya saat diputar.
-- Render: canvas 2D isometrik tanpa library; peta dibuat di browser dari seed dan tema di `config/songs.php`.
-- Sprite karakter dan objek di `public/assets/sprites` (PNG, outline gelap, gaya chibi).
-- Gambar WebP, audio MP3 VBR (q 3). Jangan commit WAV atau file mentah.
-- Teks antarmuka bahasa Indonesia. Daftar lagu ada di `config/songs.php`.
+- Laravel + Blade + Vite; target shared hosting.
+- Three.js 0.180.0 dari CDN, dimuat hanya pada halaman game. Tidak ada database, queue, atau daemon.
+- Geometri low-poly halus dibangun di browser (antialias, pixel ratio maksimal 1.5); tidak diturunkan resolusinya.
+- Progress hanya disimpan lokal di browser (`localStorage`) sampai ada kebutuhan backend.
+- Mobile-first: landscape direkomendasikan, bukan dipaksa. Joystick kiri, tombol AKSI kanan. Desktop WASD/arrow + E/Space.
+- Teks UI bahasa Indonesia. Data lagu dan misi berada di `config/songs.php`; bonus di `config/bonus.php`.
+- Jangan memasangkan audio berdasarkan tebakan. Gunakan hanya audio yang sudah diverifikasi untuk tiap lagu.
 
-## Format kirim
+## Aset dan performa
 
-1. Ringkasan bahasa awam (Indonesia).
-2. Daftar file bernomor sesuai urutan kirim, path dalam code span, tandai file baru.
-3. Pesan commit GitHub: judul Inggris, deskripsi Indonesia.
-4. File: satu per satu, kecuali `public/`, `resources/`, `tests/` (zip berisi seluruh folder).
+- Pertahankan artwork, logo, dan gambar pulau. Karakter dan objek 3D dibuat lewat kode.
+- Optimalkan gambar sebagai WebP dan jaga tetap tajam.
+- Jangan menambah library besar tanpa alasan.
+- Jangan memasukkan `.env`, `.git`, `node_modules`, cache, atau file runtime ke paket publik.
 
-- Selama belum deploy, tidak perlu langkah pre-deploy.
-- Rencana diperbarui di README.md, aturan di CLAUDE.md.
+## Format kirim setiap update
+
+1. Ringkasan perubahan singkat, jelas, padat, bahasa Indonesia.
+2. Daftar nama file dan path, sesuai urutan pengiriman.
+3. Pesan commit GitHub: judul bahasa Inggris, deskripsi bahasa Indonesia.
+4. Langkah pengecekan.
+5. `public/` dikirim sebagai satu ZIP; file di luar `public/` dikirim satu per satu.
