@@ -10,8 +10,7 @@
 ## Teknis
 
 - Laravel + Blade + Vite; target shared hosting.
-- Three.js 0.180.0 dari CDN, dimuat hanya pada halaman game. Tidak ada database, queue, atau daemon.
-- Dunia dan karakter bergaya voxel (kubus) di Three.js dengan bayangan. Kamera: klik kanan + geser, atau geser layar di HP.
+- Game 2D pixel top-down di canvas, tanpa library. Sprite Whisnu di `public/assets/sprites/whisnu.png`.
 - Progress hanya disimpan lokal di browser (`localStorage`) sampai ada kebutuhan backend.
 - Mobile-first: landscape direkomendasikan, bukan dipaksa. Joystick kiri, tombol AKSI kanan. Desktop WASD/arrow + E/Space.
 - Teks UI bahasa Indonesia. Data lagu dan misi berada di `config/songs.php`; bonus di `config/bonus.php`.

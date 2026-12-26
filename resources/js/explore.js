@@ -1,5 +1,3 @@
-import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js";
-
 const $ = (id) => document.getElementById(id);
 const data = JSON.parse($("game-data").textContent);
 const all = { ...data.songs, ...data.bonus };
@@ -32,116 +30,180 @@ const world = slug
       };
 const { sky, ground, accent, light } = world.palette;
 
-const renderer = new THREE.WebGLRenderer({
-    canvas: $("world"),
-    antialias: true,
+const view = $("world");
+const ctx = view.getContext("2d");
+view.style.imageRendering = "pixelated";
+view.style.touchAction = "none";
+const T = 16;
+const hero = Object.assign(new Image(), {
+    src: `${data.assets.island.replace("island", "sprites")}/whisnu.png`,
 });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.shadowMap.enabled = true;
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(sky);
-scene.fog = new THREE.Fog(sky, 25, 70);
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
-const hemi = new THREE.HemisphereLight(light, ground, 1.6);
-const sun = new THREE.DirectionalLight(light, 1.6);
-sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, {
-    left: -18,
-    right: 18,
-    top: 18,
-    bottom: -18,
-});
-scene.add(hemi, sun, sun.target);
-
-const geometry = new THREE.BoxGeometry(1, 1, 1);
-const materials = {};
-const mat = (color, glow = false, opacity = 1) =>
-    (materials[`${color}${glow}${opacity}`] ??= new (
-        glow ? THREE.MeshBasicMaterial : THREE.MeshStandardMaterial
-    )({ color, opacity, transparent: opacity < 1 }));
-// Kubus yang bisa bergerak atau berubah.
-function cube(x, y, z, w, h, d, color, glow, opacity) {
-    const mesh = new THREE.Mesh(geometry, mat(color, glow, opacity));
-    mesh.position.set(x, y, z);
-    mesh.scale.set(w, h, d);
-    mesh.castShadow = mesh.receiveShadow = !glow;
-    scene.add(mesh);
-    return mesh;
+let W,
+    H,
+    map,
+    things,
+    glows,
+    seed = 7;
+const rnd = (n = 1) => ((seed = (seed * 48271) % 2147483647) / 2147483647) * n;
+const paint = (g, color, x, y, w, h) => {
+    g.fillStyle = color;
+    g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+};
+const make = (w, h, draw) => {
+    const c = Object.assign(document.createElement("canvas"), {
+        width: w,
+        height: h,
+    });
+    draw(c.getContext("2d"));
+    return c;
+};
+// Ubin: [warna dasar, warna detail, bisa dilewati].
+const TILE = {
+    ".": ["#5f9e3f", "#86c04e", true],
+    p: ["#e8cd8b", "#c9a564", true],
+    b: ["#a8693a", "#6e4024", true],
+    f: ["#8a5536", "#6b3f29", true],
+    s: ["#e8b765", "#f6d08a", true],
+    r: ["#77727f", "#9a95a3", true],
+    d: ["#2a1f45", "#3b2d60", true],
+    w: ["#2bb3c4", "#8fe6e0", false],
+    l: ["#f0602c", "#ffb04a", false],
+    v: ["#2b2f45", "#3a4060", false],
+    "#": ["#3a3550", "#5b5478", false],
+};
+function grid(w, h, fill) {
+    W = w;
+    H = h;
+    map = Array.from({ length: h }, () => Array(w).fill(fill));
+    things = [];
+    glows = [];
 }
-// Kubus diam digabung jadi satu draw call.
-const still = [];
-const solid = (x, y, z, w, h, d, color) =>
-    still.push([x, y, z, w, h, d, color]);
-function terrain(x1, x2, z1, z2, floor, color = ground) {
-    for (let x = x1; x <= x2; x++) {
-        for (let z = z1; z <= z2; z++) {
-            const h = floor(x, z);
-            if (h === null) continue;
-            solid(
-                x,
-                h - 1.5,
-                z,
-                1,
+function area(x, y, w, h, tile) {
+    for (let j = y; j < y + h; j++)
+        for (let i = x; i < x + w; i++) if (map[j]?.[i]) map[j][i] = tile;
+}
+function round(cx, cy, r, tile) {
+    for (let j = 0; j < H; j++)
+        for (let i = 0; i < W; i++)
+            if (Math.hypot(i - cx, (j - cy) * 1.2) < r + rnd(0.8))
+                map[j][i] = tile;
+}
+// Benda berdiri digambar sekali, lalu diurutkan menurut posisi y bersama karakter. "#" menandai penghalang.
+function add(img, x, y, solid = true) {
+    const thing = { img, x: x * T + 8, y: y * T + 14 };
+    things.push(thing);
+    if (solid && map[y]?.[x] && map[y][x][0] !== "#")
+        map[y][x] = "#" + map[y][x];
+    return thing;
+}
+const tree = (colors) =>
+    make(48, 56, (g) => {
+        paint(g, "#4a2c22", 21, 34, 7, 20);
+        paint(g, "#70452f", 23, 34, 2, 20);
+        for (let i = 0; i < 260; i++) {
+            const a = rnd(6.28),
+                r = Math.sqrt(rnd()) * 21,
+                x = 24 + Math.cos(a) * r,
+                y = 22 + Math.sin(a) * r * 0.8;
+            paint(
+                g,
+                colors[y < 16 && x < 28 ? 2 : y > 28 ? 0 : 1],
+                x - 2,
+                y - 2,
+                4 + rnd(2),
                 3,
-                1,
-                new THREE.Color(color).multiplyScalar(
-                    0.85 + ((((x * 7 + z * 13) % 5) + 5) % 5) * 0.06,
-                ),
             );
         }
+    });
+const house = (roof) =>
+    make(80, 72, (g) => {
+        paint(g, "#5a3626", 8, 32, 64, 38);
+        paint(g, "#3a2018", 8, 32, 64, 4);
+        for (let x = 8; x < 72; x += 15) paint(g, "#7a4a30", x, 36, 3, 34);
+        paint(g, "#2a1610", 33, 48, 14, 22);
+        paint(g, "#ffcf6a", 15, 46, 11, 11);
+        paint(g, "#ffcf6a", 56, 46, 11, 11);
+        paint(g, "#5a3626", 20, 46, 1, 11);
+        paint(g, "#5a3626", 61, 46, 1, 11);
+        for (let y = 0; y < 7; y++)
+            for (let x = 0; x < 13; x++) {
+                const w = (52 + y * 4) / 13,
+                    left = 14 - y * 2 + x * w;
+                paint(g, roof, left, 4 + y * 5, w - 1, 4);
+                paint(g, "rgb(255 255 255 / .22)", left, 4 + y * 5, w - 1, 1);
+            }
+    });
+const lamp = make(16, 32, (g) => {
+    paint(g, "#2c2036", 7, 10, 2, 21);
+    paint(g, "#2c2036", 3, 2, 10, 10);
+    paint(g, "#ffcf6a", 5, 4, 6, 6);
+    paint(g, "#fff3c0", 7, 5, 2, 4);
+});
+const rock = make(18, 14, (g) => {
+    paint(g, "#6d6474", 2, 5, 14, 8);
+    paint(g, "#948a9c", 4, 2, 9, 5);
+    paint(g, "#c3bbc9", 6, 3, 4, 2);
+});
+const bush = make(18, 16, (g) => {
+    paint(g, "#2f6b3a", 1, 6, 16, 9);
+    paint(g, "#4f9a45", 3, 3, 11, 8);
+    ["#ffd84d", "#ff8fb0", "#fff"].forEach((c, i) =>
+        paint(g, c, 4 + i * 4, 5 + (i % 2) * 4, 2, 2),
+    );
+});
+const shelf = make(16, 30, (g) => {
+    paint(g, "#4a2a1a", 0, 2, 16, 28);
+    for (let y = 5; y < 27; y += 8)
+        for (let x = 1; x < 14; x += 3)
+            paint(
+                g,
+                ["#b0453f", "#3f7a63", "#d0a23c", "#5a5fa0"][(x + y) % 4],
+                x,
+                y,
+                2,
+                6,
+            );
+});
+const gate = (color) =>
+    make(40, 46, (g) => {
+        paint(g, "#3d3852", 3, 8, 7, 37);
+        paint(g, "#3d3852", 30, 8, 7, 37);
+        paint(g, color, 0, 2, 40, 8);
+        paint(g, color, 10, 14, 20, 31);
+        paint(g, "rgb(255 255 255 / .45)", 14, 18, 12, 27);
+    });
+const gem = (color) =>
+    make(12, 18, (g) => {
+        paint(g, color, 3, 1, 6, 16);
+        paint(g, color, 1, 5, 10, 8);
+        paint(g, "#fff", 4, 4, 2, 6);
+    });
+const trees = {
+    sakura: ["#8e2f63", "#d0487f", "#f282a8"],
+    autumn: ["#8f2f1f", "#d9562b", "#f7a23b"],
+    dead: ["#1c2a24", "#2c4034", "#46604a"],
+};
+const scatter = (n, img, tiles = ".", solid = true) => {
+    for (let i = 0, ok = 0; i < n * 8 && ok < n; i++) {
+        const x = Math.floor(rnd(W)),
+            y = Math.floor(rnd(H));
+        if (tiles.includes(map[y][x])) {
+            add(img(), x, y, solid);
+            ok++;
+        }
     }
-}
-const scatter = (n, range, fn) => {
-    for (let i = 0; i < n; i++)
-        fn((Math.random() - 0.5) * range, (Math.random() - 0.5) * range, i);
+};
+const forest = (n, kind) => {
+    const set = [0, 1, 2].map(() => tree(trees[kind]));
+    scatter(n, () => set[Math.floor(rnd(3))]);
 };
 
-function label(text, x, y, z) {
-    const canvas = Object.assign(document.createElement("canvas"), {
-        width: 512,
-        height: 64,
-    });
-    const g = canvas.getContext("2d");
-    g.font = "bold 36px monospace";
-    g.textAlign = "center";
-    g.lineWidth = 6;
-    g.strokeText(text, 256, 44);
-    g.fillStyle = "#fff";
-    g.fillText(text, 256, 44);
-    const sprite = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas) }),
-    );
-    sprite.position.set(x, y, z);
-    sprite.scale.set(5, 0.62, 1);
-    scene.add(sprite);
-}
-function gate(x, z, color, title) {
-    [-1.3, 1.3].forEach((dx) =>
-        solid(x + dx, 1.6, z, 0.6, 3.2, 0.8, "#4a4560"),
-    );
-    solid(x, 3.4, z, 3.4, 0.5, 1, color);
-    cube(x, 1.5, z, 2, 3, 0.15, color, true, 0.55);
-    label(title, x, 4.4, z);
-}
-
-// Karakter voxel.
-const hero = new THREE.Group();
-const legs = [-0.17, 0.17].map((x) =>
-    cube(x, 0.3, 0, 0.26, 0.6, 0.3, "#2b2942"),
-);
-hero.add(
-    ...legs,
-    cube(0, 0.95, 0, 0.66, 0.75, 0.42, "#2f7fd6"),
-    cube(0, 1.65, 0, 0.7, 0.65, 0.65, "#d49a72"),
-    cube(0, 2.02, -0.05, 0.76, 0.25, 0.74, "#222034"),
-    cube(0, 2.25, -0.1, 0.32, 0.25, 0.32, "#222034"),
-    cube(0, 1.7, 0.34, 0.56, 0.14, 0.05, "#14101c"),
-);
-scene.add(hero);
-const p = hero.position;
-
-const near = (x, z, r = 1.3) => Math.hypot(p.x - x, p.z - z) < r;
+const player = { x: 0, y: 0, left: false, walk: 0 };
+const spawn = { x: 0, y: 0 };
+const start = (x, y) => Object.assign(spawn, { x: x * T + 8, y: y * T + 8 });
+const near = (x, y, r = 1) =>
+    Math.hypot(player.x - (x * T + 8), player.y - (y * T + 8)) < r * T;
+const under = () => map[Math.floor(player.y / T)]?.[Math.floor(player.x / T)];
 const say = (text) => {
     $("interaction-hint").textContent = text;
 };
@@ -152,9 +214,8 @@ let count = 0,
     finished = false,
     jump = 0,
     onAct = () => {};
-const spawn = new THREE.Vector3();
 const reset = (text) => {
-    p.copy(spawn);
+    Object.assign(player, spawn);
     jump = 0;
     say(text);
 };
@@ -166,15 +227,21 @@ function progress(n, of) {
         ? `${n} / ${of}`
         : `${n} / ${of} fragmen`;
 }
-// Fragmen Rasa, lalu portal pulang.
-function fragment(x, z, y = 0) {
-    const gem = cube(x, y + 1.2, z, 0.6, 0.6, 0.6, accent, true);
+function glow(x, y, r = 3, color = "255 170 70") {
+    glows.push({ x: x * T + 8, y: y * T, r: r * T, color });
+}
+const lantern = (x, y) => {
+    add(lamp, x, y);
+    glow(x, y - 1);
+};
+// Fragmen Rasa, portal pulang, lalu popup album.
+function fragment(x, y) {
+    const item = add(gem(accent), x, y, false);
     let exit = false;
     return () => {
-        gem.rotation.x = gem.rotation.y = time * 2;
-        if (!finished && near(x, z)) {
+        if (!finished && near(x, y)) {
             finished = true;
-            gem.visible = false;
+            item.hidden = true;
             if (!done.includes(slug)) done.push(slug);
             try {
                 localStorage.setItem(KEY, JSON.stringify(done));
@@ -182,13 +249,12 @@ function fragment(x, z, y = 0) {
                 /* progres tidak tersimpan */
             }
             progress(total, total);
-            gate(x, z - 3, accent, "Pulang");
+            add(gate(accent), x, y - 2, false);
             exit = true;
             say(`Fragmen Rasa didapat. ${world.ending} Masuki portal pulang.`);
         }
-        if (exit && near(x, z - 3, 1)) {
+        if (exit && near(x, y - 2)) {
             exit = false;
-            // Popup album sebelum pulang.
             const cover = $("complete-art");
             cover.hidden = false;
             cover.onerror = () => {
@@ -201,128 +267,99 @@ function fragment(x, z, y = 0) {
         }
     };
 }
-// Benda yang diambil dengan menyentuhnya.
 function pickups(spots, then) {
-    const items = spots.map(([x, z, y = 0]) => ({
+    const items = spots.map(([x, y]) => ({
         x,
-        z,
-        mesh: cube(x, y + 1, z, 0.5, 0.7, 0.5, accent, true),
+        y,
+        thing: add(gem(accent), x, y, false),
     }));
-    progress(0, items.length);
+    progress(0, spots.length);
     return () =>
         items.forEach((item) => {
-            item.mesh.position.y += Math.sin(time * 2 + item.x) * 0.004;
-            if (!item.mesh.visible || !near(item.x, item.z)) return;
-            item.mesh.visible = false;
+            if (item.thing.hidden || !near(item.x, item.y)) return;
+            item.thing.hidden = true;
             progress(count + 1, total);
             if (count === total) then();
         });
 }
 
-// Tiap dunia mengembalikan { floor, update, speed }.
 const worlds = {
     hub() {
-        const floor = (x, z) =>
-            Math.hypot(x, z) <= 14 && Math.hypot(x, z) > 1.8 ? 0 : null;
-        terrain(-14, 14, -14, 14, (x, z) =>
-            Math.hypot(x, z) <= 14 ? 0 : null,
-        );
-        for (let i = -5; i <= 5; i++) {
-            solid(i, 0.02, 0, 0.9, 0.05, 0.3, accent);
-            solid(0, 0.02, i, 0.3, 0.05, 0.9, accent);
-        }
-        scatter(140, 90, (x, z) =>
-            cube(x, -5 - Math.random() * 3, z, 5, 1, 4, "#e8eef8", true, 0.8),
-        );
-        for (let y = 0; y < 8; y++)
-            solid(
-                0,
-                y + 0.5,
-                0,
-                2.2 - y * 0.12,
-                1,
-                2.2 - y * 0.12,
-                y % 2 ? "#c4555a" : "#eee6d8",
-            );
-        cube(0, 8.6, 0, 1.2, 1.1, 1.2, complete ? "#fff6c8" : "#8a8570", true);
+        grid(34, 30, "w");
+        round(17, 15, 15, ".");
+        round(17, 15, 6, "p");
+        area(16, 3, 3, 24, "p");
+        area(3, 14, 28, 3, "p");
         const list = complete
             ? [...portals, ...Object.keys(data.bonus)]
             : portals;
         const gates = list.map((key, i) => {
-            const a = (i / list.length) * Math.PI * 2 + 0.35;
-            const x = Math.sin(a) * 11,
-                z = Math.cos(a) * 11;
-            gate(x, z, all[key].palette.accent, all[key].title);
-            if (done.includes(key)) {
-                const beam = cube(
-                    x / 2,
-                    6,
-                    z / 2,
-                    0.15,
-                    0.15,
-                    11,
-                    all[key].palette.accent,
-                    true,
-                    0.7,
-                );
-                beam.lookAt(0, 8.6, 0);
-            }
-            return { key, x, z };
+            const a = (i / list.length) * 6.283 + 0.35,
+                x = Math.round(17 + Math.sin(a) * 11),
+                y = Math.round(15 + Math.cos(a) * 9);
+            area(x - 1, y - 1, 3, 3, "p");
+            add(gate(all[key].palette.accent), x, y, false).name =
+                all[key].title;
+            if (done.includes(key)) glow(x, y, 4);
+            return { key, x, y };
         });
-        spawn.set(0, 0, 4);
+        add(
+            make(48, 96, (g) => {
+                for (let i = 0; i < 9; i++)
+                    paint(
+                        g,
+                        i % 2 ? "#c4555a" : "#f0e8da",
+                        10 + i / 2,
+                        86 - i * 8,
+                        28 - i,
+                        9,
+                    );
+                paint(g, complete ? "#fff6b0" : "#77705f", 14, 4, 20, 14);
+                paint(g, "#3d3852", 12, 0, 24, 5);
+            }),
+            17,
+            13,
+        );
+        if (fragments) glow(17, 8, 2 + fragments / 2);
+        [
+            [14, 12],
+            [20, 12],
+            [14, 18],
+            [20, 18],
+        ].forEach(([x, y]) => lantern(x, y));
+        forest(34, "sakura");
+        scatter(30, () => bush, ".", false);
+        start(17, 17);
         progress(fragments, portals.length);
         return {
-            floor,
+            petals: "#f7a8c4",
             update() {
-                const hit = gates.find((g) => near(g.x, g.z, 1));
+                const hit = gates.find((g) => near(g.x, g.y));
                 if (hit) location.assign(`${data.hubUrl}/${hit.key}`);
-                if (complete) {
-                    scene.fog.far = 200;
-                    scene.background.setHSL((time * 0.04) % 1, 0.55, 0.3);
-                }
             },
         };
     },
     "aku-harus-pergi"() {
-        const planks = [];
-        for (let z = 6; z >= -48; z--)
-            planks.push(cube(0, -0.2, z, 5, 0.4, 0.9, ground));
-        [-1.2, 1.2].forEach((x) =>
-            solid(x, 0.05, -21, 0.15, 0.1, 55, "#55505c"),
-        );
-        for (let z = 6; z >= -48; z -= 6)
-            [-2.7, 2.7].forEach((x) => solid(x, 0, z, 0.4, 2, 0.4, "#5b3d2a"));
-        solid(0, -3, -20, 90, 1, 120, "#3f5f8a");
-        cube(0, 6, -75, 14, 14, 1, "#ffd58a", true);
-        scene.fog.far = 100;
+        grid(41, 70, "w");
+        area(18, 2, 5, 66, "b");
+        for (let y = 6; y < 66; y += 7) {
+            lantern(18, y);
+            add(rock, 23, y, false);
+        }
+        start(20, 63);
         progress(0, 1);
-        const gem = fragment(0, -42);
+        const goal = fragment(20, 6);
         return {
-            floor: (x, z) =>
-                Math.abs(x) <= 2.2 &&
-                z >= -48 &&
-                z <= 6 &&
-                planks[6 - Math.round(z)].visible
-                    ? 0
-                    : null,
-            speed: (vz) => (vz > 0 ? 0.3 : 1),
+            tint: "rgb(255 130 60 / .18)",
+            petals: "#ffd58a",
+            speed: (dy) => (dy > 0 ? 0.3 : 1),
             update() {
-                planks.forEach((plank) => {
-                    if (plank.visible && plank.position.z > p.z + 4) {
-                        plank.visible = false;
-                        cube(
-                            plank.position.x,
-                            0.3,
-                            plank.position.z,
-                            0.2,
-                            0.2,
-                            0.2,
-                            "#ffd58a",
-                            true,
-                        );
-                    }
+                const row = Math.floor(player.y / T) + 4;
+                for (let y = row; y < H; y++) area(18, y, 5, 1, "w");
+                things.forEach((t) => {
+                    if (t.y / T > row) t.hidden = true;
                 });
-                gem();
+                goal();
             },
         };
     },
@@ -342,514 +379,378 @@ const worlds = {
             "#...#..S..#.#",
             "#############",
         ];
-        const at = (x, z) =>
-            maze[Math.round(z / 2) + 6]?.[Math.round(x / 2) + 6] ?? "#";
-        const cells = [];
+        grid(39, 39, "d");
         maze.forEach((row, j) =>
             [...row].forEach((c, i) => {
-                const x = (i - 6) * 2,
-                    z = (j - 6) * 2;
-                if (c === "#")
-                    cube(
-                        x,
-                        0.9,
-                        z,
-                        2,
-                        1.8,
-                        2,
-                        (i + j) % 4 ? "#52e0ff" : accent,
-                        false,
-                        0.28,
-                    );
-                else cells.push([i, j]);
-                if (c === "S") spawn.set(x, 0, z);
+                if (c === "#") area(i * 3, j * 3, 3, 3, "#");
             }),
         );
-        terrain(-13, 13, -13, 13, () => 0);
-        // Jalur benar dicari dari pusat, lalu berdenyut mengikuti ketukan.
         const from = new Map([["6,6", null]]),
             queue = [[6, 6]];
-        for (const [i, j] of queue) {
+        for (const [i, j] of queue)
             [
                 [1, 0],
                 [-1, 0],
                 [0, 1],
                 [0, -1],
             ].forEach(([a, b]) => {
-                const next = [i + a, j + b],
-                    key = next.join();
-                if (maze[next[1]][next[0]] !== "#" && !from.has(key)) {
-                    from.set(key, [i, j]);
+                const next = [i + a, j + b];
+                if (maze[next[1]][next[0]] !== "#" && !from.has(next.join())) {
+                    from.set(next.join(), [i, j]);
                     queue.push(next);
                 }
             });
-        }
         const trail = [];
         for (let c = [7, 11]; c; c = from.get(c.join()))
-            trail.push(
-                cube(
-                    (c[0] - 6) * 2,
-                    0.05,
-                    (c[1] - 6) * 2,
-                    0.6,
-                    0.05,
-                    0.6,
-                    "#fff",
-                    true,
-                ),
-            );
-        cells
-            .filter((_, i) => i % 7 === 3)
-            .forEach(
-                ([i, j]) =>
-                    (cube(
-                        (i - 6) * 2,
-                        2.6,
-                        (j - 6) * 2,
-                        1.1,
-                        0.25,
-                        0.25,
-                        accent,
-                        true,
-                    ).rotation.y = i * 1.6),
-            );
+            trail.push([c[0] * 3 + 1, c[1] * 3 + 1]);
+        [
+            [4, 4],
+            [34, 4],
+            [4, 34],
+            [34, 34],
+            [19, 31],
+            [10, 19],
+        ].forEach(([x, y]) => glow(x, y, 4, "255 80 200"));
+        start(22, 34);
         progress(0, 1);
-        const gem = fragment(0, 0);
+        const goal = fragment(19, 19);
         return {
-            floor: (x, z) => (at(x, z) === "#" ? null : 0),
-            update() {
-                trail.forEach((t) => {
-                    t.visible = time % 1.6 < 0.35;
-                });
-                gem();
+            tint: "rgb(60 20 120 / .2)",
+            floor: (g) => {
+                if (time % 1.6 < 0.4)
+                    trail.forEach(([x, y]) =>
+                        paint(g, "#ff9be0", x * T + 5, y * T + 5, 6, 6),
+                    );
             },
+            update: goal,
         };
     },
     "tak-mendua"() {
-        const fakes = [
-            [-12, 1],
-            [-24, -1],
-            [-34, 1],
-        ];
-        const fake = (x, z) =>
-            fakes.some(
-                ([fz, side]) =>
-                    Math.abs(z - fz) <= 1 && x * side > 0 && Math.abs(x) <= 9,
-            );
-        const floor = (x, z) =>
-            z >= -44 && z <= 6 && (Math.abs(x) <= 1.3 || fake(x, z)) ? 0 : null;
-        terrain(-9, 9, -44, 6, floor);
-        fakes.forEach(([z, side]) =>
-            gate(side * 8, z, "#d8c6ff", "Jalan mudah?"),
-        );
-        scatter(60, 70, (x, z) => cube(x, -9, z - 20, 6, 1, 5, "#2c3142"));
-        cube(0, 3, -52, 6, 6, 1, accent, true);
-        spawn.set(0, 0, 4);
+        grid(31, 60, "v");
+        area(14, 3, 3, 54, "r");
+        [
+            [44, 1],
+            [30, -1],
+            [17, 1],
+        ].forEach(([y, side]) => {
+            area(side > 0 ? 17 : 4, y, 10, 2, "r");
+            add(gate("#d8c6ff"), side > 0 ? 26 : 4, y, false).name =
+                "Jalan mudah?";
+        });
+        for (let y = 8; y < 56; y += 9) lantern(14, y);
+        start(15, 54);
         progress(0, 1);
-        const gem = fragment(0, -38);
+        const goal = fragment(15, 7);
         return {
-            // Berjalan bebas: di luar jembatan berarti jatuh.
-            floor: () => 0,
+            tint: "rgb(30 40 80 / .3)",
+            fall: true,
             update(dt) {
-                if (!finished && p.z < 2)
-                    p.x += Math.sin(time * 0.9) * 1.4 * dt;
-                if (floor(Math.round(p.x), Math.round(p.z)) === null)
-                    reset("Kamu jatuh. Tetap di jalur utama.");
-                if (Math.abs(p.x) > 6)
-                    reset("Itu hanya bayangan. Kembali ke jalanmu.");
-                hemi.intensity = time % 7 < 0.12 ? 6 : 1.4;
-                gem();
+                if (!finished && player.y < 52 * T)
+                    player.x += Math.sin(time * 0.9) * 22 * dt;
+                if (under() === "v") reset("Kamu jatuh. Tetap di jalur utama.");
+                if (Math.abs(player.x / T - 15.5) > 8)
+                    reset("Itu hanya bayangan.");
+                goal();
             },
         };
     },
     "hilang-warasnya"() {
-        const rocks = [
-            [0, 0, 3, 0],
-            [0, -7, 2, 0.6],
-            [5, -11, 2, 1.2],
-            [1, -17, 2, 0.4],
-            [-5, -20, 2, 1.4],
-            [-1, -26, 3, 0.8],
-        ];
-        const floor = (x, z) =>
-            rocks.find(
-                ([a, b, r]) =>
-                    Math.abs(x - a) <= r + 0.3 && Math.abs(z - b) <= r + 0.3,
-            )?.[3] ?? null;
-        rocks.forEach(([x, z, r, h]) => {
-            solid(x, h - 0.5, z, r * 2 + 0.6, 1, r * 2 + 0.6, ground);
-            solid(x, h - 1.6, z, r, 1.4, r, "#3a2c38");
+        grid(30, 48, "l");
+        [
+            [12, 39, 7, 6],
+            [13, 32, 5, 5],
+            [19, 26, 5, 5],
+            [13, 20, 5, 4],
+            [7, 14, 5, 5],
+            [11, 3, 9, 9],
+        ].forEach(([x, y, w, h]) => {
+            area(x, y, w, h, "r");
+            lantern(x, y);
         });
-        scatter(40, 50, (x, z, i) =>
-            cube(
-                x + (x < 0 ? -9 : 9),
-                3 + (i % 9),
-                z - 12,
-                2,
-                3 + (i % 5),
-                2,
-                i % 3 ? "#4a3a52" : "#6b2f3a",
-            ),
+        // Jembatan puing antar pulau, dengan celah yang harus dilompati.
+        [
+            [15, 37, 2, 1],
+            [17, 30, 3, 1],
+            [17, 24, 3, 1],
+            [11, 18, 3, 1],
+            [11, 11, 2, 2],
+        ].forEach(([x, y, w, h]) => area(x, y, w, h, "r"));
+        scatter(14, () => rock, "r", false);
+        add(
+            make(96, 72, (g) => {
+                for (let i = 0; i < 240; i++)
+                    paint(
+                        g,
+                        ["#1c1826", "#322b40", "#4a4058"][i % 3],
+                        20 + rnd(56),
+                        14 + rnd(50),
+                        4 + rnd(8),
+                        4 + rnd(8),
+                    );
+                [18, 66].forEach((x) => paint(g, "#8a7d92", x, 2, 8, 22));
+                [34, 56].forEach((x) => paint(g, "#ff2d2d", x, 32, 7, 4));
+            }),
+            15,
+            4,
+            false,
         );
-        const clocks = [-8, 9].map((x) => {
-            const c = cube(x, 4, -16, 4, 4, 0.3, "#cbb58a");
-            c.add(new THREE.Mesh(geometry, mat("#222")));
-            c.children[0].scale.set(0.05, 0.4, 2);
-            return c;
-        });
-        onAct = () => {
-            if (!jump && p.y - (floor(p.x, p.z) ?? -9) < 0.1) jump = 8;
-        };
+        start(15, 42);
         progress(0, 1);
-        const gem = fragment(-1, -26, 0.8);
+        onAct = () => {
+            if (!jump) jump = 0.75;
+        };
+        const goal = fragment(15, 8);
         return {
-            floor,
-            air: true,
+            tint: "rgb(120 10 30 / .2)",
+            petals: "#ff8a3c",
+            fall: true,
             update() {
-                const flipped = time % 12 > 8;
-                camera.up.set(0, flipped ? -1 : 1, 0);
-                clocks.forEach((c) => {
-                    c.rotation.z = time * 0.4;
-                });
-                gem();
+                if (!jump && under() === "l")
+                    reset("Tercebur. Tekan AKSI atau Space untuk melompat.");
+                goal();
             },
         };
     },
     "pesan-rindu"() {
-        const floor = (x, z) =>
-            Math.hypot(x, z) <= 20 && Math.hypot(x, z) > 2
-                ? Math.round((Math.sin(x * 0.3) + Math.cos(z * 0.25)) * 2) / 4
-                : null;
-        terrain(-20, 20, -20, 20, (x, z) =>
-            Math.hypot(x, z) <= 20 ? (floor(x, z) ?? 1) : null,
+        grid(44, 36, ".");
+        area(0, 22, 44, 4, "w");
+        area(21, 0, 3, 36, "p");
+        area(4, 14, 36, 2, "p");
+        area(20, 21, 5, 6, "b");
+        [
+            [8, 10, "#8a4b5c"],
+            [33, 10, "#4f5f8f"],
+            [10, 31, "#7a5a3a"],
+            [35, 31, "#8a4b5c"],
+        ].forEach(([x, y, c]) => {
+            add(house(c), x, y);
+            area(x - 2, y, 5, 1, "#.");
+            glow(x, y - 1);
+        });
+        [
+            [19, 20],
+            [25, 27],
+            [19, 13],
+            [25, 8],
+        ].forEach(([x, y]) => lantern(x, y));
+        add(
+            make(40, 80, (g) => {
+                paint(g, "#8a6a58", 10, 20, 20, 60);
+                paint(g, "#c4555a", 4, 6, 32, 16);
+                paint(g, "#ffcf6a", 15, 30, 10, 12);
+            }),
+            22,
+            3,
         );
-        for (let y = 1; y < 9; y++)
-            solid(0, y, 0, 2.4, 1, 2.4, y % 3 ? "#8a6a58" : "#c4555a");
-        label("Menara Pos", 0, 10.5, 0);
-        scatter(350, 120, (x, z) =>
-            cube(x, 18 + Math.random() * 20, z, 0.15, 0.15, 0.15, "#fff", true),
-        );
-        const flies = [];
-        scatter(50, 36, (x, z) =>
-            flies.push(
-                cube(
-                    x,
-                    1 + Math.random() * 2,
-                    z,
-                    0.08,
-                    0.08,
-                    0.08,
-                    "#eaff7a",
-                    true,
-                ),
-            ),
-        );
-        spawn.set(0, 0.5, 6);
-        let ready = false,
-            gem = null;
+        forest(55, "autumn");
+        scatter(60, () => bush, ".", false);
+        start(22, 33);
+        let goal = null,
+            ready = false;
         const collect = pickups(
             [
-                [12, 4],
-                [-13, 7],
-                [6, -14],
-                [-8, -11],
-                [2, 15],
+                [5, 14],
+                [39, 14],
+                [13, 30],
+                [30, 5],
+                [32, 29],
             ],
             () => {
                 ready = true;
-                say("Bawa lentera ke Menara Pos.");
+                say("Bawa lentera ke Menara Pos di utara.");
             },
         );
-        const sent = [];
         return {
-            floor,
-            update(dt) {
+            tint: "rgb(90 40 90 / .15)",
+            petals: "#f7a23b",
+            update() {
                 collect();
-                flies.forEach((f, i) => {
-                    f.position.x += Math.sin(time + i) * 0.01;
-                });
-                if (ready && near(0, 0, 3.4)) {
+                if (ready && near(22, 5, 2)) {
                     ready = false;
-                    for (let i = 0; i < 5; i++)
-                        sent.push(
-                            cube(
-                                i - 2,
-                                6 + i,
-                                1.5,
-                                0.5,
-                                0.7,
-                                0.5,
-                                accent,
-                                true,
-                            ),
-                        );
-                    gem = fragment(0, 5, floor(0, 5));
+                    glow(22, 1, 6);
+                    goal = fragment(22, 8);
                 }
-                sent.forEach((s) => {
-                    s.position.y += dt * 1.5;
-                });
-                gem?.();
+                goal?.();
             },
         };
     },
     ytta() {
-        const inside = (x, z) => Math.abs(x) <= 7 && Math.abs(z) <= 7;
-        const club = (x, z) => Math.abs(x - 40) <= 6 && Math.abs(z) <= 6;
-        terrain(-7, 7, -7, 7, () => 0);
-        for (let x = -6; x <= 6; x += 3)
-            for (let y = 0; y < 3; y++) {
-                solid(x, y + 0.5, -8, 2.6, 0.9, 0.8, "#4a2e1e");
-                solid(
-                    x,
-                    y + 0.6,
-                    -7.55,
-                    2.2,
-                    0.6,
-                    0.1,
-                    ["#8c3b3b", "#3b6b5a", "#a8843b"][(y + x + 9) % 3],
-                );
-            }
-        const secret = cube(3, 1.5, -7.45, 0.3, 0.3, 0.1, accent, true);
+        grid(44, 20, "#");
+        area(3, 3, 14, 14, "f");
+        area(26, 3, 14, 14, "d");
+        for (let x = 4; x < 16; x++) add(shelf, x, 4);
+        [
+            [4, 9],
+            [15, 9],
+            [4, 15],
+            [15, 15],
+        ].forEach(([x, y]) => lantern(x, y));
+        const secret = add(gem("#d98cff"), 12, 4, false);
+        secret.y += 1;
         const tiles = [];
-        for (let x = -5; x <= 5; x += 2)
-            for (let z = -5; z <= 5; z += 2)
-                tiles.push(cube(40 + x, -0.2, z, 1.9, 0.4, 1.9, "#2a1f45"));
+        for (let x = 28; x < 39; x += 2)
+            for (let y = 5; y < 16; y += 2) tiles.push([x, y]);
         let open = false,
-            lit = tiles[0],
-            beat = 0;
+            lit = 0,
+            hit = false;
         onAct = () => {
-            if (open || !near(3, -7, 2)) return say("Cari rak yang berkedip.");
+            if (open || !near(12, 5, 2)) return say("Cari rak yang berkedip.");
             open = true;
-            scene.background.set("#07030f");
-            scene.fog.color.set("#07030f");
-            spawn.set(40, 0, 5);
+            start(33, 15);
             reset("Injak ubin yang menyala.");
         };
-        const lasers = [0, 1, 2, 3].map((i) =>
-            cube(
-                34 + i * 4,
-                5,
-                0,
-                0.08,
-                0.08,
-                16,
-                i % 2 ? "#39ff8f" : accent,
-                true,
-            ),
-        );
+        start(10, 14);
         progress(0, 10);
-        const gem = fragment(40, -5);
-        gem();
+        const goal = fragment(33, 5);
         return {
-            floor: (x, z) => (inside(x, z) || (open && club(x, z)) ? 0 : null),
-            update() {
-                secret.visible = time % 1 < 0.6;
-                lasers.forEach((l, i) => {
-                    l.rotation.y = Math.sin(time + i);
-                });
+            floor(g) {
                 if (!open) return;
-                if (Math.floor(time / 1.6) !== beat) {
-                    beat = Math.floor(time / 1.6);
-                    lit.material = mat("#2a1f45");
-                    lit = tiles[(beat * 7 + 3) % tiles.length];
-                    lit.material = mat(accent, true);
+                const next = Math.floor(time / 1.6);
+                if (next !== lit) {
+                    lit = next;
+                    hit = false;
                 }
-                if (
-                    count < 10 &&
-                    lit.material !== mat("#39ff8f", true) &&
-                    near(lit.position.x, lit.position.z, 1.1)
-                ) {
-                    lit.material = mat("#39ff8f", true);
+                const [x, y] = tiles[(lit * 7 + 3) % tiles.length];
+                paint(g, hit ? "#39ff8f" : accent, x * T, y * T, T, T);
+                if (!hit && count < 10 && near(x, y)) {
+                    hit = true;
                     progress(count + 1, 10);
                 }
-                if (count >= 10) gem();
+            },
+            update() {
+                secret.hidden = open || time % 1 > 0.6;
+                if (count >= 10) goal();
             },
         };
     },
     "sedih-harus-kau-buang"() {
-        const height = (z) => Math.min(8, Math.max(0, -z * 0.27));
-        const floor = (x, z) => {
-            if (z < -30) return Math.abs(x) <= 14 && z >= -62 ? 8 : null;
-            return z <= 6 && Math.abs(x - Math.sin(z * 0.22) * 4) <= 2.5
-                ? height(z)
-                : null;
-        };
-        terrain(-14, 14, -62, 6, floor);
-        scatter(90, 30, (x, z) => {
-            const tz = z - 14;
-            const tx = Math.sin(tz * 0.22) * 4 + (x < 0 ? -5 : 5) + x / 4;
-            solid(tx, height(tz) + 1, tz, 0.5, 3, 0.5, "#2c211c");
-            solid(tx, height(tz) + 3, tz, 2, 2, 2, "#1d3327");
-        });
-        scatter(120, 26, (x, z) =>
-            cube(x, 8.2, z - 46, 0.2, 0.4, 0.2, "#fff3a0", true),
-        );
-        scene.fog.near = 4;
-        scene.fog.far = 24;
-        spawn.set(0, 0, 4);
+        grid(30, 80, ".");
+        const lane = (y) => Math.round(14 + Math.sin(y * 0.16) * 6);
+        for (let y = 24; y < 80; y++) area(lane(y) - 2, y, 5, 1, "p");
+        const dead = tree(trees.dead);
+        for (let y = 26; y < 78; y += 2)
+            [-4, 4].forEach((d) => add(dead, lane(y) + d, y));
+        scatter(120, () => bush, ".", false);
+        start(lane(76), 76);
         progress(0, 1);
-        const gem = fragment(0, -54, 8);
-        let clear = false;
+        const goal = fragment(14, 7);
+        const high = () => player.y < 24 * T;
         return {
-            floor,
-            speed: () => (clear ? 2.2 : 0.9),
+            petals: "#f7a8c4",
+            get fog() {
+                return !high();
+            },
+            speed: () => (high() ? 1.9 : 0.9),
             update() {
-                if (!clear && p.z < -30) {
-                    clear = true;
-                    say("Kabut tersapu. Meluncurlah.");
-                    scene.background.set("#86c8ff");
-                    scene.fog.color.set("#86c8ff");
-                }
-                if (clear) {
-                    scene.fog.near += 0.3;
-                    scene.fog.far = Math.min(90, scene.fog.far + 0.6);
-                }
-                gem();
+                if (high() && !finished) say("Kabut tersapu. Meluncurlah.");
+                goal();
             },
         };
     },
     fatamorgana() {
-        const floor = (x, z) =>
-            Math.hypot(x, z) <= 24
-                ? Math.round(Math.sin(x * 0.25) * Math.cos(z * 0.2) * 4) / 4
-                : null;
-        terrain(-24, 24, -24, 24, floor);
+        grid(48, 40, "s");
+        const cactus = make(20, 34, (g) => {
+            paint(g, "#2f8a55", 8, 4, 6, 30);
+            paint(g, "#2f8a55", 2, 12, 4, 10);
+            paint(g, "#2f8a55", 2, 20, 8, 4);
+            paint(g, "#2f8a55", 16, 8, 4, 10);
+            paint(g, "#8fdc8a", 10, 6, 1, 26);
+        });
+        scatter(40, () => rock, "s", false);
+        scatter(30, () => cactus, "s", false);
+        const oasis = make(96, 64, (g) => {
+            paint(g, "#4ad0e8", 4, 36, 88, 26);
+            paint(g, "#d8f6ff", 28, 8, 40, 30);
+            paint(g, "#d8f6ff", 20, 2, 12, 36);
+            paint(g, "#d8f6ff", 64, 2, 12, 36);
+        });
         const mirages = [
-            [-13, -6],
-            [11, 9],
-            [3, -17],
-        ].map(([x, z]) => ({
-            x,
-            z,
-            parts: [
-                cube(x, 0.6, z, 6, 0.3, 5, accent, true, 0.7),
-                cube(x, 3, z - 2, 2, 5, 2, "#bfefff", true, 0.5),
-                cube(x + 2.5, 2, z - 2, 1, 3, 1, "#bfefff", true, 0.5),
-            ],
-        }));
+            [10, 9],
+            [38, 28],
+            [36, 7],
+        ].map(([x, y]) => ({ x, y, thing: add(oasis, x, y, false) }));
         const route = [
-            [9, -5],
-            [-7, 12],
-            [-15, -14],
+            [36, 14],
+            [10, 30],
+            [8, 7],
         ];
-        const crystal = cube(
-            route[0][0],
-            2,
-            route[0][1],
-            0.6,
-            1.4,
-            0.6,
-            "#fff",
-            true,
-        );
-        const beam = cube(0, 3, 0, 0.12, 0.12, 4, "#fff6a0", true, 0.8);
-        let gem = null;
-        progress(0, route.length);
+        const crystal = add(gem("#ffffff"), ...route[0], false);
+        let goal = null;
+        start(24, 22);
+        progress(0, 3);
         return {
-            floor,
+            petals: "#f6d08a",
+            floor(g) {
+                if (count >= 3 || goal) return;
+                const [x, y] = route[count],
+                    a = Math.atan2(y * T - player.y, x * T - player.x);
+                for (let i = 1; i < 6; i++)
+                    paint(
+                        g,
+                        "#fff6a0",
+                        player.x + Math.cos(a) * i * 9,
+                        player.y + Math.sin(a) * i * 9,
+                        3,
+                        3,
+                    );
+            },
             update() {
-                mirages.forEach((m) =>
-                    m.parts.forEach((part) => {
-                        part.visible = !near(m.x, m.z, 7);
-                    }),
-                );
-                if (count < route.length) {
-                    const [x, z] = route[count];
-                    crystal.position.set(x, floor(x, z) + 1.5, z);
-                    beam.position.set(p.x, p.y + 3, p.z);
-                    beam.lookAt(x, p.y + 3, z);
-                    beam.translateZ(3);
-                    if (near(x, z)) {
-                        progress(count + 1, route.length);
-                        if (count === route.length) {
-                            crystal.visible = beam.visible = false;
-                            gem = fragment(14, -12, floor(14, -12));
-                            say("Oasis yang nyata bersinar di timur.");
-                        }
+                mirages.forEach((m) => {
+                    m.thing.hidden = near(m.x, m.y, 7);
+                });
+                if (!goal && near(...route[count])) {
+                    progress(count + 1, 3);
+                    if (count < 3)
+                        Object.assign(crystal, {
+                            x: route[count][0] * T + 8,
+                            y: route[count][1] * T + 14,
+                        });
+                    else {
+                        crystal.hidden = true;
+                        goal = fragment(40, 34);
+                        say("Oasis yang nyata ada di tenggara.");
                     }
                 }
-                gem?.();
+                goal?.();
             },
         };
     },
     "sorak-sepi"() {
-        // Ruas jalan: [x1, x2, z1, z2].
-        const runs = [
-            [-1, 1, 8, 17],
-            [-9, 1, 8, 10],
-            [-9, -7, -2, 10],
-            [-9, 7, -2, 0],
-            [5, 7, -10, 0],
-            [-1, 7, -10, -8],
-            [-1, 1, -16, -8],
-        ];
-        const floor = (x, z) =>
-            runs.some(
-                ([a, b, c, d]) =>
-                    x >= a - 0.4 &&
-                    x <= b + 0.4 &&
-                    z >= c - 0.4 &&
-                    z <= d + 0.4,
-            )
-                ? 0
-                : null;
-        const tiles = [];
-        for (let x = -9; x <= 7; x++)
-            for (let z = -16; z <= 17; z++)
-                if (floor(x, z) !== null)
-                    tiles.push({
-                        mesh: cube(x, -0.5, z, 0.95, 1, 0.95, ground),
-                        seen: -9,
-                    });
-        for (let a = 0; a < 6.28; a += 0.12)
-            for (let t = 0; t < 4; t++)
-                solid(
-                    Math.sin(a) * (22 + t * 2),
-                    t * 1.4,
-                    Math.cos(a) * (22 + t * 2),
-                    2.4,
-                    1.2,
-                    2,
-                    t % 2 ? "#1b1d33" : "#262944",
-                );
-        solid(0, -1, -19, 10, 2, 6, "#3a2f4a");
-        solid(0, 1.2, -19, 0.15, 2.4, 0.15, "#aaa");
-        cube(0, 2.6, -19, 0.4, 0.6, 0.4, "#eee", true);
-        cube(0, 8, -19, 3, 14, 3, "#cfd8ff", true, 0.12);
-        cube(-14, 18, -35, 5, 5, 1, "#e8ecff", true);
-        hemi.intensity = 0.5;
-        spawn.set(0, 0, 15);
-        const ring = new THREE.Mesh(
-            new THREE.RingGeometry(0.92, 1, 48),
-            mat(accent, true, 0.6),
+        grid(30, 44, "v");
+        [
+            [13, 32, 4, 10],
+            [5, 32, 12, 3],
+            [5, 22, 3, 13],
+            [5, 22, 19, 3],
+            [21, 14, 3, 11],
+            [12, 14, 12, 3],
+            [12, 8, 4, 9],
+        ].forEach((r) => area(...r, "r"));
+        area(8, 3, 12, 6, "f");
+        [
+            [9, 4],
+            [19, 4],
+        ].forEach(([x, y]) => lantern(x, y));
+        add(
+            make(16, 28, (g) => {
+                paint(g, "#aab", 7, 8, 2, 20);
+                paint(g, "#eee", 4, 0, 8, 10);
+            }),
+            14,
+            4,
         );
-        ring.rotation.x = -Math.PI / 2;
-        scene.add(ring);
+        start(14, 40);
+        progress(0, 1);
         let pulse = 0;
         onAct = () => {
             pulse = time;
-            ring.position.set(p.x, 0.06, p.z);
         };
-        progress(0, 1);
-        const gem = fragment(0, -15);
+        const goal = fragment(14, 6);
         return {
-            floor,
+            dark: () => Math.max(24, 110 - ((time - pulse) % 3) * 40),
             update() {
-                if (time - pulse > 1.4) onAct();
-                const radius = (time - pulse) * 8;
-                ring.scale.setScalar(radius + 0.1);
-                tiles.forEach((t) => {
-                    if (
-                        near(
-                            t.mesh.position.x,
-                            t.mesh.position.z,
-                            Math.min(radius, 8),
-                        )
-                    )
-                        t.seen = time;
-                    t.mesh.visible = time - t.seen < 2.5;
-                });
-                gem();
+                if (time - pulse > 2.5) onAct();
+                goal();
             },
         };
     },
@@ -857,23 +758,172 @@ const worlds = {
 worlds["sumpah-percuma"] = worlds["pesan-rindu"];
 
 const level = (worlds[slug ?? "hub"] ?? worlds.hub)();
-p.copy(spawn);
-const merged = new THREE.InstancedMesh(
-    geometry,
-    new THREE.MeshStandardMaterial({ roughness: 0.9 }),
-    still.length,
-);
-const dummy = new THREE.Object3D();
-still.forEach(([x, y, z, w, h, d, color], i) => {
-    dummy.position.set(x, y, z);
-    dummy.scale.set(w, h, d);
-    dummy.updateMatrix();
-    merged.setMatrixAt(i, dummy.matrix);
-    merged.setColorAt(i, new THREE.Color(color));
-});
-merged.receiveShadow = true;
-merged.frustumCulled = false;
-scene.add(merged);
+Object.assign(player, spawn);
+const open = (x, y) => {
+    const t = map[Math.floor(y / T)]?.[Math.floor(x / T)];
+    return Boolean(t) && t[0] !== "#" && (TILE[t][2] || Boolean(level.fall));
+};
+
+function render() {
+    const cx = Math.round(
+        W * T < view.width
+            ? (W * T - view.width) / 2
+            : Math.max(
+                  0,
+                  Math.min(W * T - view.width, player.x - view.width / 2),
+              ),
+    );
+    const cy = Math.round(
+        Math.max(0, Math.min(H * T - view.height, player.y - view.height / 2)),
+    );
+    paint(ctx, sky, 0, 0, view.width, view.height);
+    ctx.save();
+    ctx.translate(-cx, -cy);
+    for (let y = Math.floor(cy / T); y <= (cy + view.height) / T; y++) {
+        for (let x = Math.floor(cx / T); x <= (cx + view.width) / T; x++) {
+            let t = map[y]?.[x];
+            if (!t) continue;
+            const wall = t === "#";
+            if (t.length > 1) t = t.slice(1);
+            const [base, dot] = TILE[t],
+                px = x * T,
+                py = y * T,
+                n = (x * 73 + y * 151) % 97;
+            paint(ctx, base, px, py, T, T);
+            if ("wl".includes(t)) {
+                paint(
+                    ctx,
+                    dot,
+                    px + 4 + Math.sin(time * 2 + x + y * 2) * 4,
+                    py + (n % 12),
+                    6,
+                    1,
+                );
+                if (n % 13 === 0)
+                    paint(
+                        ctx,
+                        t === "w" ? "#7fb04a" : "#ffd36b",
+                        px + 4,
+                        py + 6,
+                        6,
+                        3,
+                    );
+            } else if ("bf".includes(t)) {
+                paint(ctx, dot, px, py + 7, T, 1);
+                paint(ctx, dot, px, py + 15, T, 1);
+                paint(ctx, dot, px + (n % 14), py, 1, 7);
+            } else if ("prd".includes(t)) {
+                paint(ctx, dot, px, py + 15, T, 1);
+                paint(ctx, dot, px + (y % 2 ? 4 : 11), py, 1, 15);
+                paint(ctx, "rgb(255 255 255 / .18)", px + 1, py + 1, 8, 1);
+            } else
+                for (let i = 0; i < 5; i++)
+                    paint(
+                        ctx,
+                        dot,
+                        px + ((n * (i + 3)) % 14),
+                        py + ((n * (i + 7)) % 13),
+                        1,
+                        3,
+                    );
+            // Tepi dan bayangan supaya daratan terasa bertingkat.
+            const below = map[y + 1]?.[x];
+            if (TILE[t][2] && below && "wvl".includes(below)) {
+                paint(ctx, "#5a3a34", px, py + T, T, 7);
+                paint(ctx, "rgb(0 0 0 / .3)", px, py + T + 7, T, 4);
+            }
+            if (wall) {
+                paint(ctx, dot, px, py, T, 4);
+                paint(ctx, "rgb(0 0 0 / .25)", px, py + 12, T, 4);
+            }
+        }
+    }
+    level.floor?.(ctx);
+    [...things, { y: player.y + 4, hero: true }]
+        .sort((a, b) => a.y - b.y)
+        .forEach((t) => {
+            if (t.hidden) return;
+            if (t.hero) {
+                const lift = jump ? Math.sin((jump / 0.75) * Math.PI) * 18 : 0;
+                paint(
+                    ctx,
+                    "rgb(0 0 0 / .3)",
+                    player.x - 8,
+                    player.y + 1,
+                    16,
+                    4,
+                );
+                ctx.drawImage(
+                    hero,
+                    player.walk
+                        ? ((Math.floor(player.walk * 8) % 2) + 1) * 32
+                        : 0,
+                    player.left ? 48 : 0,
+                    32,
+                    47,
+                    Math.round(player.x - 16),
+                    Math.round(player.y - 42 - lift),
+                    32,
+                    47,
+                );
+            } else
+                ctx.drawImage(
+                    t.img,
+                    Math.round(t.x - t.img.width / 2),
+                    Math.round(t.y - t.img.height),
+                );
+            if (t.name) {
+                ctx.font = "8px monospace";
+                ctx.textAlign = "center";
+                paint(
+                    ctx,
+                    "#17132fcc",
+                    t.x - t.name.length * 2.6,
+                    t.y - 58,
+                    t.name.length * 5.2,
+                    11,
+                );
+                ctx.fillStyle = "#fff";
+                ctx.fillText(t.name, t.x, t.y - 50);
+            }
+        });
+    if (level.tint) paint(ctx, level.tint, cx, cy, view.width, view.height);
+    ctx.globalCompositeOperation = "lighter";
+    glows.forEach(({ x, y, r, color }) => {
+        const light = ctx.createRadialGradient(x, y, 0, x, y, r);
+        light.addColorStop(0, `rgb(${color} / .35)`);
+        light.addColorStop(1, `rgb(${color} / 0)`);
+        ctx.fillStyle = light;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    });
+    ctx.restore();
+    if (level.petals)
+        for (let i = 0; i < 45; i++)
+            paint(
+                ctx,
+                level.petals,
+                (i * 97 + time * (12 + (i % 5) * 4)) % view.width,
+                (i * 53 + time * (9 + (i % 7) * 3)) % view.height,
+                2,
+                2,
+            );
+    const radius = level.dark?.() ?? (level.fog ? 70 : 0);
+    if (radius) {
+        const color = level.fog ? "150 165 170" : "4 5 14";
+        const shade = ctx.createRadialGradient(
+            player.x - cx,
+            player.y - cy - 16,
+            radius * 0.4,
+            player.x - cx,
+            player.y - cy - 16,
+            radius * 1.4,
+        );
+        shade.addColorStop(0, `rgb(${color} / 0)`);
+        shade.addColorStop(1, `rgb(${color} / .96)`);
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 0, view.width, view.height);
+    }
+}
 
 const keys = new Set();
 $("next-world-button").hidden = true;
@@ -890,22 +940,6 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
 addEventListener("blur", () => keys.clear());
-
-// Klik kanan lalu geser (layar sentuh: geser layar) untuk memutar kamera.
-let yaw = 0,
-    pitch = 0.65;
-const view = $("world");
-view.style.touchAction = "none";
-view.addEventListener("contextmenu", (e) => e.preventDefault());
-view.addEventListener("pointerdown", (e) => {
-    if (e.button === 2 || e.pointerType === "touch")
-        view.setPointerCapture(e.pointerId);
-});
-view.addEventListener("pointermove", (e) => {
-    if (!view.hasPointerCapture(e.pointerId)) return;
-    yaw -= e.movementX * 0.006;
-    pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.004, 0.35, 1.3);
-});
 
 const pad = $("joystick"),
     knob = $("joystick-knob");
@@ -983,67 +1017,38 @@ $("story-text").textContent = world.story;
 $("story-panel").hidden = false;
 
 function resize() {
-    renderer.setSize(innerWidth, innerHeight, false);
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
+    const scale = Math.max(
+        1,
+        Math.round(Math.min(innerWidth / 420, innerHeight / 260) * 1.2),
+    );
+    view.width = Math.ceil(innerWidth / scale);
+    view.height = Math.ceil(innerHeight / scale);
+    ctx.imageSmoothingEnabled = false;
 }
 addEventListener("resize", resize);
 resize();
 
-const clock = new THREE.Clock();
-const eye = new THREE.Vector3();
-camera.position.set(p.x, p.y + 10, p.z + 12);
-renderer.setAnimationLoop(() => {
-    const dt = Math.min(clock.getDelta(), 0.05);
+let last = performance.now();
+function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
     const pressed = (...names) => Number(names.some((n) => keys.has(n)));
     if (!paused) {
         time += dt;
-        const flip = camera.up.y;
         const x =
-            (stick.x + pressed("d", "arrowright") - pressed("a", "arrowleft")) *
-            flip;
-        const z = stick.z + pressed("s", "arrowdown") - pressed("w", "arrowup");
-        const length = Math.max(1, Math.hypot(x, z));
-        const sin = Math.sin(yaw),
-            cos = Math.cos(yaw);
-        let vx = ((x * cos + z * sin) / length) * 5.5,
-            vz = ((z * cos - x * sin) / length) * 5.5;
-        const factor = level.speed?.(vz) ?? 1;
-        vx *= factor;
-        vz *= factor;
-        const open = (nx, nz) => {
-            const h = level.floor(Math.round(nx), Math.round(nz));
-            return level.air ? h === null || h <= p.y + 0.6 : h !== null;
-        };
-        if (open(p.x + vx * dt, p.z)) p.x += vx * dt;
-        if (open(p.x, p.z + vz * dt)) p.z += vz * dt;
-        const h = level.floor(Math.round(p.x), Math.round(p.z));
-        if (level.air) {
-            jump -= 20 * dt;
-            p.y += jump * dt;
-            if (h !== null && p.y <= h && p.y > h - 0.8) {
-                p.y = h;
-                jump = 0;
-            }
-            if (p.y < -7) reset("Terjatuh. Coba lompat lagi.");
-        } else if (h !== null) p.y += (h - p.y) * Math.min(1, 15 * dt);
-        if (vx || vz) hero.rotation.y = Math.atan2(vx, vz);
-        legs.forEach((leg, i) => {
-            leg.rotation.x =
-                vx || vz ? Math.sin(time * 11 + i * Math.PI) * 0.7 : 0;
-        });
+            stick.x + pressed("d", "arrowright") - pressed("a", "arrowleft");
+        const y = stick.z + pressed("s", "arrowdown") - pressed("w", "arrowup");
+        const step =
+            (90 * dt * (level.speed?.(y) ?? 1)) / Math.max(1, Math.hypot(x, y));
+        if (open(player.x + x * step, player.y)) player.x += x * step;
+        if (open(player.x, player.y + y * step)) player.y += y * step;
+        if (x) player.left = x < 0;
+        player.walk = x || y ? player.walk + dt : 0;
+        jump = Math.max(0, jump - dt);
         level.update(dt);
     }
-    sun.position.set(p.x + 6, p.y + 14, p.z + 5);
-    sun.target.position.copy(p);
-    const flat = Math.cos(pitch) * 15;
-    eye.set(
-        p.x + Math.sin(yaw) * flat,
-        p.y + Math.sin(pitch) * 15,
-        p.z + Math.cos(yaw) * flat,
-    );
-    camera.position.lerp(eye, 1 - Math.exp(-8 * dt));
-    camera.lookAt(p.x, p.y + 1, p.z);
-    renderer.render(scene, camera);
-});
+    render();
+    requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 $("loading-screen").classList.add("is-hidden");

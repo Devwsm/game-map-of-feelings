@@ -35,7 +35,6 @@
         <div class="desktop-controls" id="desktop-controls">
             <span>WASD / ↑ ← ↓ → <small>Bergerak</small></span>
             <span>E / SPACE <small>Interaksi</small></span>
-            <span>KLIK KANAN + GESER <small>Kamera</small></span>
         </div>
 
         <div class="mobile-controls" id="mobile-controls">
