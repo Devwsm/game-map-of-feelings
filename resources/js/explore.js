@@ -1264,11 +1264,23 @@ const canZoom =
         "sedih-harus-kau-buang",
         "sumpah-percuma",
     ].includes(slug);
+// Skala dasar per ukuran layar, dan skala terkecil agar peta tetap menutupi seluruh layar.
+const scales = () => {
+    const base = Math.max(
+        1,
+        Math.round(Math.min(innerWidth / 480, innerHeight / 290)),
+    );
+    return {
+        base,
+        cover: Math.max(innerWidth / (W * T), innerHeight / (H * T)),
+    };
+};
 const setZoom = (value) => {
-    if (canZoom) {
-        zoom = Math.min(1.8, Math.max(0.6, value));
-        resize();
-    }
+    if (!canZoom) return;
+    const { base, cover } = scales();
+    const min = cover / base;
+    zoom = Math.min(Math.max(1.8, min), Math.max(min, value));
+    resize();
 };
 view.addEventListener(
     "wheel",
@@ -1301,16 +1313,15 @@ if (canZoom)
         $("game-shell").append(
             button(
                 text,
-                `position:absolute;right:18px;top:${top}px;z-index:5;width:42px`,
+                `position:absolute;right:18px;top:${top}px;z-index:4;width:42px`,
                 () => setZoom(zoom * by),
             ),
         ),
     );
 
 function resize() {
-    const scale =
-        Math.max(1, Math.round(Math.min(innerWidth / 480, innerHeight / 290))) *
-        zoom;
+    const { base, cover } = scales();
+    const scale = Math.max(base * zoom, cover);
     view.width = Math.ceil(innerWidth / scale);
     view.height = Math.ceil(innerHeight / scale);
     ctx.imageSmoothingEnabled = false;
