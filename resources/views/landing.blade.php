@@ -9,7 +9,7 @@
     <meta name="description" content="Jelajahi dunia pixel dari sepuluh cerita di album Map of Feelings, Whisnu Santika.">
     <link rel="icon" href="{{ asset('favicon.ico') }}">
     @fonts
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite(['resources/css/app.css'])
 </head>
 
 <body class="landing">

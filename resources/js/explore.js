@@ -43,19 +43,21 @@ const renderer = new THREE.WebGLRenderer({
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(colors.sky);
-scene.fog = new THREE.Fog(colors.sky, 28, 60);
+scene.fog = new THREE.Fog(colors.sky, 30, 65);
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
 const sun = new THREE.DirectionalLight(colors.light, 1.8);
 sun.position.set(6, 12, 4);
 scene.add(sun, new THREE.HemisphereLight(colors.light, colors.water, 1.4));
 
+// Semua bentuk dasar berupa kubus supaya dunia dan karakter bergaya voxel.
+const box = (w, h = w, d = w) => new THREE.BoxGeometry(w, h, d);
 const G = {
-    ball: new THREE.SphereGeometry(1, 20, 14),
-    tube: new THREE.CylinderGeometry(1, 1, 1, 20),
-    cone: new THREE.ConeGeometry(1, 1, 20),
-    box: new THREE.BoxGeometry(1, 1, 1),
-    pill: new THREE.CapsuleGeometry(1, 1, 6, 16),
-    ring: new THREE.TorusGeometry(1, 0.12, 10, 40),
+    box: box(1),
+    ball: box(1.7),
+    tube: box(1.6, 1, 1.6),
+    pill: box(1.6, 3, 1.6),
+    cone: new THREE.ConeGeometry(1.1, 1, 4),
+    ring: new THREE.TorusGeometry(1, 0.14, 4, 4),
 };
 const materials = {};
 const mat = (color) =>
@@ -67,6 +69,7 @@ function part(parent, shape, color, [x, y, z], [sx, sy = sx, sz = sx]) {
     const mesh = new THREE.Mesh(G[shape], mat(color));
     mesh.position.set(x, y, z);
     mesh.scale.set(sx, sy, sz);
+    mesh.castShadow = mesh.receiveShadow = true;
     parent.add(mesh);
     return mesh;
 }
@@ -77,8 +80,102 @@ function group(x, z, parent = scene) {
     return g;
 }
 
-part(scene, "tube", colors.water, [0, -1.2, 0], [60, 0.2, 60]);
-part(scene, "tube", colors.ground, [0, -0.5, 0], [16, 1, 16]);
+renderer.shadowMap.enabled = true;
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, {
+    left: -18,
+    right: 18,
+    top: 18,
+    bottom: -18,
+});
+
+// Medan voxel: alun-alun, parit berjembatan, teras, lalu tebing di tepi.
+const SIZE = 22;
+function cell(x, z) {
+    const r = Math.hypot(x, z);
+    const bridge = Math.abs(x) <= 1 || Math.abs(z) <= 1;
+    if (r > 9 && r <= 11)
+        return bridge ? { h: 0, bridge: true } : { h: -0.75, water: true };
+    if (r <= 9) return { h: 0 };
+    if (r <= 14) return { h: 0.5 };
+    return {
+        h:
+            1 +
+            Math.floor(Math.abs(Math.sin(x * 0.45) + Math.cos(z * 0.38)) * 2.5),
+    };
+}
+const blocks = [];
+for (let x = -SIZE; x <= SIZE; x++) {
+    for (let z = -SIZE; z <= SIZE; z++) {
+        const r = Math.hypot(x, z);
+        if (r > SIZE) continue;
+        const { h, water, bridge } = cell(x, z);
+        const path = !water && r <= 9 && (Math.abs(x) <= 1 || Math.abs(z) <= 1);
+        const top = water
+            ? colors.water
+            : bridge
+              ? "#b8793f"
+              : path
+                ? colors.accent
+                : colors.ground;
+        const shade = 0.9 + random() * 0.2;
+        blocks.push({
+            x,
+            z,
+            y: h - 0.25,
+            height: 0.5,
+            color: new THREE.Color(top).multiplyScalar(
+                bridge && (x + z) % 2
+                    ? shade * 0.8
+                    : path
+                      ? shade * 0.75
+                      : shade,
+            ),
+        });
+        // Dinding tanah di bawah permukaan.
+        blocks.push({
+            x,
+            z,
+            y: (h - 0.5 - 3) / 2,
+            height: h + 2.5,
+            color: new THREE.Color(colors.ground).multiplyScalar(
+                0.4 + random() * 0.12,
+            ),
+        });
+    }
+}
+const terrain = new THREE.InstancedMesh(
+    G.box,
+    new THREE.MeshStandardMaterial({ roughness: 0.9 }),
+    blocks.length,
+);
+const dummy = new THREE.Object3D();
+blocks.forEach((block, i) => {
+    dummy.position.set(block.x, block.y, block.z);
+    dummy.scale.set(1, block.height, 1);
+    dummy.updateMatrix();
+    terrain.setMatrixAt(i, dummy.matrix);
+    terrain.setColorAt(i, block.color);
+});
+terrain.receiveShadow = true;
+scene.add(terrain);
+
+// Lentera di empat sisi alun-alun.
+const flame = new THREE.MeshBasicMaterial({ color: "#ffc45e" });
+[
+    [2, 8],
+    [-8, 2],
+    [8, -2],
+    [-2, -8],
+].forEach(([x, z]) => {
+    const post = group(x, z);
+    part(post, "box", "#3a2c3f", [0, 0.6, 0], [0.2, 1.2, 0.2]);
+    part(post, "box", "#ffc45e", [0, 1.4, 0], [0.4]).material = flame;
+    const light = new THREE.PointLight("#ff9a3c", 12, 7);
+    light.position.y = 1.8;
+    post.add(light);
+});
 
 // Dekorasi khas tiap biome.
 const decor = {
@@ -138,10 +235,14 @@ const decor = {
 };
 for (let i = 0; i < 46; i++) {
     const angle = random() * Math.PI * 2,
-        radius = 9.5 + random() * 5.5;
-    (decor[world.biome] ?? decor.archipelago)(
-        group(Math.cos(angle) * radius, Math.sin(angle) * radius),
-    );
+        radius = 8.5 + random() * 5.5;
+    const x = Math.round(Math.cos(angle) * radius * 1.3),
+        z = Math.round(Math.sin(angle) * radius * 1.3);
+    const spot = cell(x, z);
+    if (spot.water || spot.bridge || Math.hypot(x, z) > SIZE) continue;
+    const item = group(x, z);
+    item.position.y = spot.h;
+    (decor[world.biome] ?? decor.archipelago)(item);
 }
 
 function character(x, z, shirt, hair, glasses) {
@@ -246,6 +347,12 @@ function finish(target) {
     paused = true;
     $("complete-title").textContent = world.place;
     $("complete-text").textContent = world.ending;
+    const cover = $("complete-art");
+    cover.hidden = false;
+    cover.onerror = () => {
+        cover.hidden = true;
+    };
+    cover.src = `${data.assets.artwork}/${world.artwork}.webp`;
     $("complete-panel").hidden = false;
 }
 
@@ -291,6 +398,22 @@ function act() {
 
 const keys = new Set();
 const stick = { x: 0, z: 0 };
+
+// Klik kanan lalu geser (di layar sentuh: geser layar) untuk memutar kamera.
+let yaw = 0,
+    pitch = 0.85;
+const view = $("world");
+view.style.touchAction = "none";
+view.addEventListener("contextmenu", (e) => e.preventDefault());
+view.addEventListener("pointerdown", (e) => {
+    if (e.button === 2 || e.pointerType === "touch")
+        view.setPointerCapture(e.pointerId);
+});
+view.addEventListener("pointermove", (e) => {
+    if (!view.hasPointerCapture(e.pointerId)) return;
+    yaw -= e.movementX * 0.006;
+    pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.004, 0.35, 1.3);
+});
 addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
     if (key.startsWith("arrow") || key === " ") e.preventDefault();
@@ -399,15 +522,25 @@ renderer.setAnimationLoop(() => {
     let z = stick.z + pressed("s", "arrowdown") - pressed("w", "arrowup");
     const length = Math.max(1, Math.hypot(x, z));
     if (paused) x = z = 0;
+    // Arah gerak mengikuti arah pandang kamera.
+    const sin = Math.sin(yaw),
+        cos = Math.cos(yaw);
     velocity.lerp(
-        { x: (x / length) * 5.5, y: (z / length) * 5.5 },
+        {
+            x: ((x * cos + z * sin) / length) * 5.5,
+            y: ((z * cos - x * sin) / length) * 5.5,
+        },
         1 - Math.exp(-12 * dt),
     );
     const p = hero.g.position;
-    p.x += velocity.x * dt;
-    p.z += velocity.y * dt;
-    const radius = Math.hypot(p.x, p.z);
-    if (radius > 15) p.multiplyScalar(15 / radius);
+    const open = (nx, nz) =>
+        !cell(Math.round(nx), Math.round(nz)).water &&
+        Math.hypot(nx, nz) <= 13.8;
+    if (open(p.x + velocity.x * dt, p.z)) p.x += velocity.x * dt;
+    if (open(p.x, p.z + velocity.y * dt)) p.z += velocity.y * dt;
+    p.y +=
+        (cell(Math.round(p.x), Math.round(p.z)).h - p.y) *
+        (1 - Math.exp(-15 * dt));
     const speed = velocity.length();
     if (speed > 0.3) hero.g.rotation.y = Math.atan2(velocity.x, velocity.y);
     hero.legs.forEach((leg, i) => {
@@ -430,12 +563,17 @@ renderer.setAnimationLoop(() => {
             size += Math.min(time - o.state, 4) * 0.08;
         o.core.scale.setScalar(size);
         o.core.position.y = 1 + Math.sin(time * 2 + i) * 0.15;
-        if (o === carrying) o.g.position.set(p.x, 1.6, p.z);
+        if (o === carrying) o.g.position.set(p.x, p.y + 1.6, p.z);
     });
 
-    eye.set(p.x, 9, p.z + 12);
-    camera.position.lerp(eye, 1 - Math.exp(-4 * dt));
-    camera.lookAt(camera.position.x, 0.5, camera.position.z - 12);
+    const flat = Math.cos(pitch) * 16;
+    eye.set(
+        p.x + Math.sin(yaw) * flat,
+        p.y + Math.sin(pitch) * 16,
+        p.z + Math.cos(yaw) * flat,
+    );
+    camera.position.lerp(eye, 1 - Math.exp(-8 * dt));
+    camera.lookAt(p.x, p.y + 0.8, p.z);
     renderer.render(scene, camera);
 });
 $("loading-screen").classList.add("is-hidden");

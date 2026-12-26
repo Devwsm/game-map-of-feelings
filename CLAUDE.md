@@ -11,7 +11,7 @@
 
 - Laravel + Blade + Vite; target shared hosting.
 - Three.js 0.180.0 dari CDN, dimuat hanya pada halaman game. Tidak ada database, queue, atau daemon.
-- Geometri low-poly halus dibangun di browser (antialias, pixel ratio maksimal 1.5); tidak diturunkan resolusinya.
+- Dunia dan karakter bergaya voxel (kubus) di Three.js dengan bayangan. Kamera: klik kanan + geser, atau geser layar di HP.
 - Progress hanya disimpan lokal di browser (`localStorage`) sampai ada kebutuhan backend.
 - Mobile-first: landscape direkomendasikan, bukan dipaksa. Joystick kiri, tombol AKSI kanan. Desktop WASD/arrow + E/Space.
 - Teks UI bahasa Indonesia. Data lagu dan misi berada di `config/songs.php`; bonus di `config/bonus.php`.

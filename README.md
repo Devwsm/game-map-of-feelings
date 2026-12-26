@@ -14,7 +14,7 @@ Campaign game pendamping album **Map of Feelings** — Whisnu Santika. Pemain me
 
 - Laravel + Blade + Vite.
 - Three.js 0.180.0 dimuat dari CDN saat halaman game dibuka; browser membutuhkan koneksi internet untuk memuat engine.
-- Dunia dan karakter dibangun dari geometri low-poly halus dengan antialias.
+- Dunia dan karakter bergaya voxel dengan bayangan; kamera diputar lewat klik kanan + geser (HP: geser layar).
 - Tidak membutuhkan database, queue, atau proses daemon.
 - Progress dunia selesai disimpan lokal di browser melalui `localStorage`; belum tersinkron lintas perangkat atau akun.
 - Mobile-first: joystick virtual di kiri, tombol AKSI di kanan, dan arahan landscape. Browser tidak dipaksa memutar layar.

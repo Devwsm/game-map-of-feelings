@@ -35,6 +35,7 @@
         <div class="desktop-controls" id="desktop-controls">
             <span>WASD / ↑ ← ↓ → <small>Bergerak</small></span>
             <span>E / SPACE <small>Interaksi</small></span>
+            <span>KLIK KANAN + GESER <small>Kamera</small></span>
         </div>
 
         <div class="mobile-controls" id="mobile-controls">
@@ -73,6 +74,7 @@
         <section class="complete-panel" id="complete-panel" hidden>
             <p class="eyebrow">WORLD COMPLETED</p>
             <h2 id="complete-title">Satu cerita tersimpan.</h2>
+            <img id="complete-art" alt="Artwork album" width="160" height="160" hidden>
             <p id="complete-text"></p>
             <div class="complete-actions">
                 <button id="replay-button" class="panel-button secondary" type="button">Jelajahi lagi</button>
