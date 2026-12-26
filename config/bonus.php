@@ -2,6 +2,10 @@
 
 return [
     'sumpah-percuma' => [
+        'audio' => 'lelah',
+        'colors' => ['#a09afc', '#c7b1fe', '#dcd6ff'],
+        'spotify' => 'https://open.spotify.com/search/sumpah%20percuma%20Whisnu%20Santika',
+        'chapters' => ['Janji itu dulu kamu simpan baik-baik.', 'Satu per satu lewat tanpa ditepati.', 'Kamu lelah menunggu penjelasan.', 'Sekarang kamu boleh berhenti percaya pada yang kosong.'],
         'title' => 'Sumpah Percuma',
         'artist' => 'Tiara Andini',
         'place' => 'Observatorium Janji',

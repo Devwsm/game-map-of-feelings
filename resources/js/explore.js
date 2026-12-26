@@ -125,6 +125,9 @@ const house = (roof) =>
         paint(g, "#ffcf6a", 56, 46, 11, 11);
         paint(g, "#5a3626", 20, 46, 1, 11);
         paint(g, "#5a3626", 61, 46, 1, 11);
+        paint(g, "#3b2430", 2, 30, 76, 9);
+        for (let y = 0; y < 26; y++)
+            paint(g, "#3b2430", 26 - y, 4 + y, 28 + y * 2, 1);
         for (let y = 0; y < 7; y++)
             for (let x = 0; x < 13; x++) {
                 const w = (52 + y * 4) / 13,
@@ -164,13 +167,25 @@ const shelf = make(16, 30, (g) => {
                 6,
             );
 });
-const gate = (color) =>
-    make(40, 46, (g) => {
-        paint(g, "#3d3852", 3, 8, 7, 37);
-        paint(g, "#3d3852", 30, 8, 7, 37);
-        paint(g, color, 0, 2, 40, 8);
-        paint(g, color, 10, 14, 20, 31);
-        paint(g, "rgb(255 255 255 / .45)", 14, 18, 12, 27);
+const colorsOf = (key) => all[key]?.colors ?? [accent, ground, sky];
+const rgb = (hex) =>
+    [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
+// Portal memakai tiga warna artwork: tiang, ambang, dan pusaran bertingkat.
+const gate = ([a, b, c]) =>
+    make(40, 48, (g) => {
+        paint(g, "#2d2942", 2, 8, 8, 39);
+        paint(g, "#2d2942", 30, 8, 8, 39);
+        paint(g, "#2d2942", 0, 1, 40, 11);
+        paint(g, a, 2, 3, 36, 6);
+        paint(g, b, 14, 3, 12, 6);
+        paint(g, c, 18, 0, 4, 12);
+        [a, b, c, "#fff"].forEach((color, i) =>
+            paint(g, color, 10 + i * 3, 13 + i * 4, 20 - i * 6, 34 - i * 4),
+        );
+        for (let y = 12; y < 46; y += 7) {
+            paint(g, a, 4, y, 4, 3);
+            paint(g, b, 32, y + 3, 4, 3);
+        }
     });
 const gem = (color) =>
     make(12, 18, (g) => {
@@ -237,9 +252,11 @@ const lantern = (x, y) => {
 // Fragmen Rasa, portal pulang, lalu popup album.
 function fragment(x, y) {
     const item = add(gem(accent), x, y, false);
+    item.locked = true;
     let exit = false;
     return () => {
-        if (!finished && near(x, y)) {
+        item.locked = read < notes.length;
+        if (!finished && !item.locked && near(x, y)) {
             finished = true;
             item.hidden = true;
             if (!done.includes(slug)) done.push(slug);
@@ -249,7 +266,7 @@ function fragment(x, y) {
                 /* progres tidak tersimpan */
             }
             progress(total, total);
-            add(gate(accent), x, y - 2, false);
+            add(gate(colorsOf(slug)), x, y - 2, false).spark = colorsOf(slug);
             exit = true;
             say(`Fragmen Rasa didapat. ${world.ending} Masuki portal pulang.`);
         }
@@ -264,6 +281,7 @@ function fragment(x, y) {
             $("complete-title").textContent = world.title;
             $("complete-text").textContent = world.ending;
             show("complete-panel", true);
+            playSong();
         }
     };
 }
@@ -283,6 +301,56 @@ function pickups(spots, then) {
         });
 }
 
+// Jalur terpendek dipakai untuk menaruh kenangan supaya selalu bisa dicapai.
+const notes = [];
+let read = 0;
+function story(tx, ty) {
+    const chapters = world.chapters ?? [];
+    const begin = `${Math.floor(spawn.x / T)},${Math.floor(spawn.y / T)}`;
+    const from = new Map([[begin, null]]),
+        queue = [begin.split(",").map(Number)];
+    for (const [x, y] of queue)
+        [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+        ].forEach(([a, b]) => {
+            const t = map[y + b]?.[x + a],
+                key = `${x + a},${y + b}`;
+            if (t && t[0] !== "#" && !from.has(key)) {
+                from.set(key, `${x},${y}`);
+                queue.push([x + a, y + b]);
+            }
+        });
+    const path = [];
+    for (let key = `${tx},${ty}`; from.get(key); key = from.get(key))
+        path.unshift(key.split(",").map(Number));
+    const safe = path.filter(([x, y]) => TILE[map[y][x]]?.[2]);
+    chapters.forEach((text, i) => {
+        const [x, y] = safe[
+            Math.floor(((i + 1) * safe.length) / (chapters.length + 1))
+        ] ?? [tx, ty];
+        notes.push({ x, y, text, thing: add(scroll, x, y, false) });
+    });
+}
+const scroll = make(14, 14, (g) => {
+    paint(g, "#5a3a26", 1, 2, 12, 11);
+    paint(g, "#fff1c9", 2, 3, 10, 9);
+    paint(g, "#b5793f", 4, 5, 6, 1);
+    paint(g, "#b5793f", 4, 8, 6, 1);
+});
+function readNotes() {
+    const note = notes[read];
+    notes.forEach((n, i) => {
+        n.thing.hidden = i !== read;
+    });
+    if (!note || !near(note.x, note.y)) return;
+    note.thing.hidden = true;
+    read++;
+    say(`Kenangan ${read}/${notes.length}: ${note.text}`);
+}
+
 const worlds = {
     hub() {
         grid(34, 30, "w");
@@ -298,8 +366,15 @@ const worlds = {
                 x = Math.round(17 + Math.sin(a) * 11),
                 y = Math.round(15 + Math.cos(a) * 9);
             area(x - 1, y - 1, 3, 3, "p");
-            add(gate(all[key].palette.accent), x, y, false).name =
-                all[key].title;
+            const door = add(gate(colorsOf(key)), x, y, false);
+            door.name = all[key].title;
+            door.spark = colorsOf(key);
+            glows.push({
+                x: x * T + 8,
+                y: y * T,
+                r: 40,
+                color: rgb(colorsOf(key)[0]),
+            });
             if (done.includes(key)) glow(x, y, 4);
             return { key, x, y };
         });
@@ -335,16 +410,23 @@ const worlds = {
             petals: "#f7a8c4",
             update() {
                 const hit = gates.find((g) => near(g.x, g.y));
-                if (hit) location.assign(`${data.hubUrl}/${hit.key}`);
+                if (hit) travel(`${data.hubUrl}/${hit.key}`, colorsOf(hit.key));
             },
         };
     },
     "aku-harus-pergi"() {
+        const boat = make(40, 24, (g) => {
+            paint(g, "#5a3626", 4, 12, 32, 9);
+            paint(g, "#8a5a36", 0, 10, 40, 4);
+            paint(g, "#f7ead0", 20, 0, 12, 9);
+            paint(g, "#3a2018", 18, 0, 2, 12);
+        });
         grid(41, 70, "w");
         area(18, 2, 5, 66, "b");
         for (let y = 6; y < 66; y += 7) {
             lantern(18, y);
             add(rock, 23, y, false);
+            add(boat, y % 2 ? 12 : 28, y + 3, false);
         }
         start(20, 63);
         progress(0, 1);
@@ -434,7 +516,7 @@ const worlds = {
             [17, 1],
         ].forEach(([y, side]) => {
             area(side > 0 ? 17 : 4, y, 10, 2, "r");
-            add(gate("#d8c6ff"), side > 0 ? 26 : 4, y, false).name =
+            add(gate(colorsOf(slug)), side > 0 ? 26 : 4, y, false).name =
                 "Jalan mudah?";
         });
         for (let y = 8; y < 56; y += 9) lantern(14, y);
@@ -759,6 +841,19 @@ worlds["sumpah-percuma"] = worlds["pesan-rindu"];
 
 const level = (worlds[slug ?? "hub"] ?? worlds.hub)();
 Object.assign(player, spawn);
+const ENDS = {
+    "aku-harus-pergi": [20, 8],
+    "tak-peka": [19, 19],
+    "tak-mendua": [15, 8],
+    "hilang-warasnya": [15, 8],
+    "pesan-rindu": [22, 6],
+    ytta: [12, 6],
+    "sedih-harus-kau-buang": [14, 9],
+    fatamorgana: [36, 14],
+    "sorak-sepi": [14, 7],
+    "sumpah-percuma": [22, 6],
+};
+if (ENDS[slug]) story(...ENDS[slug]);
 const open = (x, y) => {
     const t = map[Math.floor(y / T)]?.[Math.floor(x / T)];
     return Boolean(t) && t[0] !== "#" && (TILE[t][2] || Boolean(level.fall));
@@ -832,6 +927,36 @@ function render() {
                 paint(ctx, "#5a3a34", px, py + T, T, 7);
                 paint(ctx, "rgb(0 0 0 / .3)", px, py + T + 7, T, 4);
             }
+            if (TILE[t][2] && n % 11 === 0 && !wall) {
+                if (t === ".") {
+                    paint(
+                        ctx,
+                        ["#fff", "#ffd84d", "#ff8fb0"][n % 3],
+                        px + 6,
+                        py + 6,
+                        3,
+                        3,
+                    );
+                    paint(ctx, "#2f6b3a", px + 7, py + 9, 1, 4);
+                } else if (t === "s") {
+                    paint(ctx, "#f7ead0", px + 3, py + 9, 8, 2);
+                    paint(ctx, "#b9894a", px + 9, py + 4, 4, 3);
+                } else {
+                    paint(ctx, "rgb(0 0 0 / .25)", px + 4, py + 5, 1, 5);
+                    paint(ctx, "rgb(0 0 0 / .25)", px + 5, py + 9, 5, 1);
+                    paint(ctx, "#7fa86a", px + 11, py + 11, 3, 2);
+                }
+            }
+            if (t === "w" && n % 17 === 3)
+                for (let i = 0; i < 4; i++)
+                    paint(
+                        ctx,
+                        "#2f7a52",
+                        px + 2 + i * 3,
+                        py + 3 + (i % 2) * 2,
+                        1,
+                        9,
+                    );
             if (wall) {
                 paint(ctx, dot, px, py, T, 4);
                 paint(ctx, "rgb(0 0 0 / .25)", px, py + 12, T, 4);
@@ -843,6 +968,7 @@ function render() {
         .sort((a, b) => a.y - b.y)
         .forEach((t) => {
             if (t.hidden) return;
+            if (t.locked) ctx.globalAlpha = 0.25;
             if (t.hero) {
                 const lift = jump ? Math.sin((jump / 0.75) * Math.PI) * 18 : 0;
                 paint(
@@ -872,6 +998,20 @@ function render() {
                     Math.round(t.x - t.img.width / 2),
                     Math.round(t.y - t.img.height),
                 );
+            ctx.globalAlpha = 1;
+            t.spark?.forEach((color, i) => {
+                for (let k = 0; k < 4; k++) {
+                    const a = time * 2 + k * 1.57 + i;
+                    paint(
+                        ctx,
+                        color,
+                        t.x + Math.cos(a) * (6 + i * 5),
+                        t.y - 18 + Math.sin(a) * (10 + i * 5),
+                        2,
+                        2,
+                    );
+                }
+            });
             if (t.name) {
                 ctx.font = "8px monospace";
                 ctx.textAlign = "center";
@@ -929,7 +1069,7 @@ const keys = new Set();
 $("next-world-button").hidden = true;
 $("replay-button").addEventListener("click", () => location.reload());
 $("return-hub-button").addEventListener("click", () =>
-    location.assign(data.hubUrl),
+    travel(data.hubUrl, colorsOf(slug)),
 );
 const stick = { x: 0, z: 0 };
 addEventListener("keydown", (e) => {
@@ -974,7 +1114,105 @@ const show = (id, open) => {
     paused = open;
     keys.clear();
 };
-$("story-close").addEventListener("click", () => show("story-panel", false));
+const button = (text, style, onClick) => {
+    const el = Object.assign(document.createElement("button"), {
+        type: "button",
+        textContent: text,
+        className: "hud-button",
+    });
+    el.style.cssText = style;
+    el.addEventListener("click", onClick);
+    return el;
+};
+const music = Object.assign(
+    new Audio(`${data.assets.island.replace("island", "audio")}/landing.mp3`),
+    { loop: true, preload: "none" },
+);
+const toggle = button("Jeda lagu", "margin:8px", () =>
+    music.paused ? play() : music.pause(),
+);
+music.onplay = () => {
+    toggle.textContent = "Jeda lagu";
+};
+music.onpause = () => {
+    toggle.textContent = "Putar lagu";
+};
+function play() {
+    music.play().catch(() => {
+        toggle.textContent = "Putar lagu";
+    });
+}
+function playSong() {
+    const [a, b, c] = colorsOf(slug);
+    const panel = $("complete-panel");
+    panel.style.background = `linear-gradient(rgb(12 10 28 / .55), rgb(12 10 28 / .8)), linear-gradient(135deg, ${a}, ${b}, ${c})`;
+    panel.style.border = `3px solid ${a}`;
+    panel.style.maxHeight = "92vh";
+    panel.style.overflowY = "auto";
+    $("complete-art").width = $("complete-art").height = 220;
+    const link = Object.assign(document.createElement("a"), {
+        href: world.spotify,
+        target: "_blank",
+        rel: "noopener",
+        textContent: "Dengarkan versi lengkap di Spotify",
+        className: "panel-button",
+    });
+    link.style.cssText = `display:inline-block;margin:8px;background:${a};color:#110e20;text-decoration:none;text-shadow:none`;
+    $("complete-text").after(toggle, link);
+    music.src = music.src.replace(
+        /[^/]+\.mp3$/,
+        `${world.audio ?? "landing"}.mp3`,
+    );
+    play();
+}
+
+// Portal menutup layar sebelum pindah, lalu membuka di halaman berikutnya.
+const veil = document.body.appendChild(document.createElement("div"));
+veil.style.cssText =
+    "position:fixed;inset:0;z-index:999;pointer-events:none;clip-path:circle(0)";
+const swirl = ([a, b, c]) =>
+    `repeating-radial-gradient(circle, transparent 0 34px, #fff3 34px 40px), conic-gradient(${a}, ${b}, ${c}, ${a}, ${b}, ${c}, ${a})`;
+const iris = (from, to) =>
+    veil.animate(
+        [
+            { clipPath: `circle(${from})`, filter: "hue-rotate(-25deg)" },
+            { clipPath: `circle(${to})`, filter: "none" },
+        ],
+        { duration: 900, easing: "ease-in-out", fill: "forwards" },
+    );
+let leaving = false;
+function travel(url, colors) {
+    if (leaving) return;
+    leaving = paused = true;
+    keys.clear();
+    player.walk = 0;
+    music.pause();
+    try {
+        sessionStorage.setItem("mof-portal", JSON.stringify(colors));
+    } catch {
+        /* tanpa animasi buka */
+    }
+    veil.style.background = swirl(colors);
+    iris("0%", "150%").onfinish = () => location.assign(url);
+}
+try {
+    const colors = JSON.parse(sessionStorage.getItem("mof-portal"));
+    sessionStorage.removeItem("mof-portal");
+    if (colors) {
+        veil.style.background = swirl(colors);
+        iris("150%", "0%");
+    }
+} catch {
+    /* tanpa animasi buka */
+}
+addEventListener("pageshow", (e) => {
+    if (e.persisted) location.reload();
+});
+
+$("story-close").addEventListener("click", () => {
+    show("story-panel", false);
+    play();
+});
 $("map-button").addEventListener("click", () => show("map-panel", true));
 $("map-close").addEventListener("click", () => show("map-panel", false));
 (complete ? [...portals, ...Object.keys(data.bonus)] : portals).forEach(
@@ -1016,11 +1254,63 @@ $("story-title").textContent = world.place;
 $("story-text").textContent = world.story;
 $("story-panel").hidden = false;
 
-function resize() {
-    const scale = Math.max(
-        1,
-        Math.round(Math.min(innerWidth / 420, innerHeight / 260) * 1.2),
+let zoom = 1;
+const canZoom =
+    !slug ||
+    [
+        "tak-peka",
+        "pesan-rindu",
+        "fatamorgana",
+        "sedih-harus-kau-buang",
+        "sumpah-percuma",
+    ].includes(slug);
+const setZoom = (value) => {
+    if (canZoom) {
+        zoom = Math.min(1.8, Math.max(0.6, value));
+        resize();
+    }
+};
+view.addEventListener(
+    "wheel",
+    (e) => {
+        e.preventDefault();
+        setZoom(zoom * (e.deltaY < 0 ? 1.1 : 0.9));
+    },
+    { passive: false },
+);
+const touches = new Map();
+view.addEventListener("pointerdown", (e) => touches.set(e.pointerId, e));
+view.addEventListener("pointermove", (e) => {
+    if (!touches.has(e.pointerId)) return;
+    const gap = () => {
+        const [a, b] = [...touches.values()];
+        return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    };
+    const before = touches.size === 2 && gap();
+    touches.set(e.pointerId, e);
+    if (before) setZoom((zoom * gap()) / before);
+});
+["pointerup", "pointercancel", "pointerleave"].forEach((type) =>
+    view.addEventListener(type, (e) => touches.delete(e.pointerId)),
+);
+if (canZoom)
+    [
+        ["+", 70, 1.2],
+        ["−", 118, 0.8],
+    ].forEach(([text, top, by]) =>
+        $("game-shell").append(
+            button(
+                text,
+                `position:absolute;right:18px;top:${top}px;z-index:5;width:42px`,
+                () => setZoom(zoom * by),
+            ),
+        ),
     );
+
+function resize() {
+    const scale =
+        Math.max(1, Math.round(Math.min(innerWidth / 480, innerHeight / 290))) *
+        zoom;
     view.width = Math.ceil(innerWidth / scale);
     view.height = Math.ceil(innerHeight / scale);
     ctx.imageSmoothingEnabled = false;
@@ -1045,6 +1335,7 @@ function frame(now) {
         if (x) player.left = x < 0;
         player.walk = x || y ? player.walk + dt : 0;
         jump = Math.max(0, jump - dt);
+        readNotes();
         level.update(dt);
     }
     render();
