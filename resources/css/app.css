@@ -137,25 +137,52 @@ header a,
 header span {
     font-size: 1.1rem;
 }
-#world {
-    display: block;
-    width: min(100%, 48rem, 105svh);
-    margin: 1rem auto;
-    image-rendering: pixelated;
-    touch-action: none;
-    user-select: none;
-    -webkit-touch-callout: none;
-}
-#found {
-    width: min(18rem, 80%);
-    height: auto;
-    margin: 1rem auto;
-}
 .explore {
     display: inline-block;
     margin-bottom: 1rem;
 }
 .song {
-    margin: 1rem 0 0;
     font-size: 1.6rem;
+}
+.play {
+    overflow: hidden;
+    padding: 0;
+}
+#world {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    touch-action: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+.hud {
+    position: fixed;
+    left: 0.75rem;
+    right: 0.75rem;
+    z-index: 1;
+}
+header.hud {
+    top: calc(0.75rem + env(safe-area-inset-top, 0px));
+}
+header.hud a,
+header.hud button {
+    background: var(--night);
+    border: 2px solid var(--paper);
+    padding: 0.4rem 0.9rem;
+    font-size: 1rem;
+    text-decoration: none;
+    color: var(--paper);
+}
+#hint {
+    bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    max-width: 34rem;
+    margin: auto;
+    padding: 0.6rem;
+    background: #17133ae6;
+}
+dialog p {
+    margin-top: 0.5rem;
 }

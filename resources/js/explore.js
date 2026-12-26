@@ -58,21 +58,43 @@ const artist = { x: 18, y: 6 };
     return to;
 });
 
+// Area sekitar artis dibuat lapang.
+tiles.forEach((tile, i) => {
+    if (
+        tile &&
+        Math.hypot((i % N) - artist.x, Math.floor(i / N) - artist.y) < 3
+    )
+        tile.decor = false;
+});
+
 const sprite = (name) =>
     Object.assign(new Image(), {
-        src: `${level.sprites}/${name}.webp`,
+        src: `${level.sprites}/${name}.png`,
         onload: () => render(),
     });
-const left = sprite("dj-left"),
-    right = sprite("dj-right"),
-    pineapple = sprite("pineapple");
+const chars = sprite("chars"),
+    props = sprite("props");
+const PROPS = [
+    "kaktus",
+    "pinus",
+    "pohon",
+    "batu",
+    "bunga",
+    "bambu",
+    "kelapa",
+    "lampu",
+    "nanas",
+];
 const music = Object.assign(new Audio(), {
     preload: "none",
     src: level.audioUrl,
     loop: true,
 });
+const intro = document.querySelector("#intro");
+const album = document.querySelector("#album");
 const keys = new Set();
-let facing = right,
+let flip = false,
+    walk = 0,
     collected = 0,
     met = false,
     pointer,
@@ -93,55 +115,25 @@ function face(color, shade, points) {
     ctx.fill();
 }
 
-const props = {
-    kaktus: (x, y) => {
-        rect("#2f7d4f", x - 2, y - 18, 5, 18);
-        rect("#2f7d4f", x - 7, y - 13, 5, 3);
-        rect("#2f7d4f", x + 3, y - 10, 5, 3);
-    },
-    pinus: (x, y) => {
-        rect("#5a3b28", x - 1, y - 6, 3, 6);
-        [14, 10, 6].forEach((w, i) =>
-            rect("#1f6b55", x - w / 2, y - 11 - i * 6, w, 6),
-        );
-    },
-    pohon: (x, y) => {
-        rect("#4a3426", x - 2, y - 14, 4, 14);
-        rect("#1f5a46", x - 9, y - 24, 18, 12);
-    },
-    batu: (x, y) => {
-        rect("#3b2a2a", x - 6, y - 7, 12, 7);
-        rect("#5c4440", x - 4, y - 11, 7, 4);
-    },
-    bunga: (x, y) => {
-        rect("#3f8f4a", x, y - 7, 1, 7);
-        rect("#fff3d0", x - 2, y - 10, 5, 4);
-        rect("#ff6f7d", x, y - 9, 1, 2);
-    },
-    bambu: (x, y) => {
-        [-4, 1, 5].forEach((dx, i) => {
-            rect("#2e8b46", x + dx, y - 26 + i * 4, 2, 26 - i * 4);
-            rect("#a6e57f", x + dx - 2, y - 26 + i * 4, 6, 2);
-        });
-    },
-    kelapa: (x, y) => {
-        rect("#8a5a36", x - 1, y - 22, 3, 22);
-        rect("#2f9e5b", x - 11, y - 25, 22, 4);
-        rect("#2f9e5b", x - 6, y - 29, 12, 4);
-    },
-    lampu: (x, y) => {
-        rect("#2a2540", x - 1, y - 24, 2, 24);
-        rect("#ffd36b", x - 4, y - 29, 8, 6);
-    },
-};
+const prop = (name, x, y) =>
+    ctx.drawImage(
+        props,
+        PROPS.indexOf(name) * 32,
+        0,
+        32,
+        40,
+        Math.round(x) - 16,
+        Math.round(y) - 37,
+        32,
+        40,
+    );
 
-function person(x, y) {
-    const hue = level.seed % 360;
-    rect("#2a1c24", x - 5, y - 27, 10, 8);
-    rect("#e8b48a", x - 4, y - 23, 8, 7);
-    rect(`hsl(${hue} 70% 55%)`, x - 6, y - 16, 12, 10);
-    rect("#25213d", x - 4, y - 6, 3, 6);
-    rect("#25213d", x + 1, y - 6, 3, 6);
+function person(row, x, y, step = 0, mirrored = false) {
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y));
+    if (mirrored) ctx.scale(-1, 1);
+    ctx.drawImage(chars, step * 24, row * 32, 24, 32, -12, -30, 24, 32);
+    ctx.restore();
 }
 
 function render() {
@@ -189,24 +181,39 @@ function render() {
                 [px, py + T],
                 [px - W, py],
             ]);
-            if (tile.decor && !tile.water)
-                props[decor](Math.round(px), Math.round(py));
+            if (tile.water)
+                rect(
+                    "rgb(255 255 255 / .35)",
+                    px - 4 + ((x * 3 + y) % 6),
+                    py,
+                    4,
+                    1,
+                );
+            else {
+                const k = (x * 7 + y * 13) % 9;
+                rect("rgb(255 255 255 / .22)", px - 5 + k, py - 1, 2, 1);
+                rect("rgb(0 0 0 / .18)", px + 3 - k, py + 1, 2, 1);
+            }
+            if (tile.decor && !tile.water) {
+                // Objek yang menutupi karakter dibuat tembus pandang.
+                const covers =
+                    s > playerDepth &&
+                    s - playerDepth < 9 &&
+                    Math.abs(x - y - (player.x - player.y)) < 4;
+                ctx.globalAlpha = covers ? 0.3 : 1;
+                prop(decor, px, py);
+                ctx.globalAlpha = 1;
+            }
         }
         items.forEach((item) => {
             if (item.taken || item.x + item.y !== s) return;
             const [px, py] = screen(item.x, item.y);
-            ctx.drawImage(
-                pineapple,
-                Math.round(px) - 7,
-                Math.round(py) - 19,
-                14,
-                18,
-            );
+            prop("nanas", px, py);
         });
         if (collected === 3 && artist.x + artist.y === s) {
             const [px, py] = screen(artist.x, artist.y);
-            rect("rgb(255 246 200 / .4)", px - 4, py - 70, 8, 42);
-            person(px, py);
+            rect("rgb(255 246 200 / .35)", px - 4, py - 80, 8, 44);
+            person(level.hero, px, py);
             ctx.fillStyle = "#fff";
             ctx.font = "8px monospace";
             ctx.textAlign = "center";
@@ -218,14 +225,7 @@ function render() {
                 player.y,
                 tileAt(player.x, player.y).h,
             );
-            const center = facing === left ? 58 : 42;
-            ctx.drawImage(
-                facing,
-                Math.round(px - center * 0.26),
-                Math.round(py - 37),
-                26,
-                38,
-            );
+            person(0, px, py, Math.floor(walk * 3) % 2, flip);
         }
     }
 }
@@ -259,12 +259,16 @@ function collect() {
     ) {
         met = true;
         hint.textContent = `Kamu sampai. Dengarkan ${level.title}.`;
-        document.querySelector("#found").hidden = false;
+        document.querySelector("#ending").hidden = false;
+        keys.clear();
+        pointer = null;
+        album.showModal();
         playSong();
     }
 }
 
 function direction() {
+    if (intro.open || album.open) return null;
     let dx = 0,
         dy = 0;
     if (keys.has("arrowleft") || keys.has("a")) dx--;
@@ -276,7 +280,7 @@ function direction() {
         dy = (pointer[1] - canvas.height / 2 - 12) / T;
         if (Math.hypot(dx, dy) < 0.8) return null;
     }
-    if (dx) facing = dx < 0 ? left : right;
+    if (dx) flip = dx < 0;
     const u = dx + dy,
         v = dy - dx,
         length = Math.hypot(u, v);
@@ -297,6 +301,7 @@ function step(time) {
     }
     const distance = SPEED * Math.min((time - last) / 1000, 0.05);
     last = time;
+    walk += distance;
     if (walkable(player.x + move[0] * distance, player.y))
         player.x += move[0] * distance;
     if (walkable(player.x, player.y + move[1] * distance))
@@ -361,4 +366,35 @@ playButton.addEventListener("click", () => {
     playButton.textContent = "Putar lagu";
 });
 
-render();
+// Izin audio didapat dari tombol Mulai, supaya lagu bisa otomatis diputar di akhir.
+intro.addEventListener("close", () => {
+    music.muted = true;
+    music
+        .play()
+        .then(() => {
+            if (!met) music.pause();
+            music.muted = false;
+        })
+        .catch(() => {
+            music.muted = false;
+        });
+});
+document.querySelector("#album-open").addEventListener("click", () => {
+    keys.clear();
+    album.showModal();
+});
+
+// Resolusi kanvas mengikuti layar dengan kelipatan bulat agar piksel tetap tajam.
+function resize() {
+    const scale = Math.max(
+        2,
+        Math.floor(Math.min(innerWidth, innerHeight) / 220),
+    );
+    canvas.width = Math.ceil(innerWidth / scale);
+    canvas.height = Math.ceil(innerHeight / scale);
+    ctx.imageSmoothingEnabled = false;
+    render();
+}
+addEventListener("resize", resize);
+resize();
+intro.showModal();

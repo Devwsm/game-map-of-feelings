@@ -12,6 +12,7 @@ Campaign mini game 3D pixel open world untuk album Map of Feelings (Whisnu Santi
 
 - [x] Tahap 1: landing intro, pulau pixel, aset dikompres
 - [x] Tahap 2: tiap lagu punya peta, cerita 3 kenangan, artis, dan lagu di akhir
+- [x] Jelajah layar penuh, popup album, sprite baru, cerita pembuka dan penutup
 - [ ] Tahap 3: sambungkan 10 peta jadi satu open world, simpan progres
 - [ ] Tahap 4: auto deploy GitHub Actions + SSH
 
