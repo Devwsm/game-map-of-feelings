@@ -2,18 +2,19 @@
 
 namespace Tests\Feature;
 
-// use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    /**
-     * A basic test example.
-     */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_landing_menampilkan_semua_pulau(): void
     {
-        $response = $this->get('/');
+        $this->withoutVite();
 
-        $response->assertStatus(200);
+        $response = $this->get('/')->assertOk();
+
+        foreach (config('songs') as $slug => $title) {
+            $response->assertSee($title);
+            $this->assertFileExists(public_path("assets/island/$slug.webp"));
+        }
     }
 }

@@ -1,9 +1,27 @@
-@import 'tailwindcss';
-
-@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
-
-@theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
-}
+:root { --night: #17133a; --sea: #24205c; --paper: #f7ecd6; --lamp: #ffb65c; color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100svh; padding: 1rem; background: radial-gradient(ellipse at 50% 60%, var(--sea), var(--night) 75%); color: var(--paper); font: 1rem/1.5 'Pixelify Sans', monospace; text-align: center; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+/* logo asli gelap/terang: paksa jadi satu warna terang */
+.artist, h1 img { filter: brightness(0) invert(1); }
+.artist { width: 8rem; }
+h1 { margin: 2rem auto .75rem; }
+h1 img { width: min(34rem, 90%); }
+button { font: inherit; color: inherit; cursor: pointer; background: none; border: 2px solid var(--paper); padding: .4rem .9rem; }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; }
+.sea { list-style: none; padding: 0; max-width: 70rem; margin: 2rem auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1.5rem .5rem; }
+@media (min-width: 60rem) { .sea { grid-template-columns: repeat(5, 1fr); } li:nth-child(even) { translate: 0 1.5rem; } }
+.isle { width: 100%; border: 0; padding: 0; }
+.isle img { width: 100%; height: 9rem; object-fit: contain; image-rendering: pixelated; animation: bob 5s ease-in-out infinite alternate; }
+li:nth-child(3n) img { animation-delay: -2s; }
+li:nth-child(3n+1) img { animation-delay: -4s; }
+.isle:hover span, .isle:focus-visible span { color: var(--lamp); }
+.isle span { display: block; }
+dialog { margin: auto; width: min(22rem, 92vw); padding: 1rem; background: var(--night); color: var(--paper); border: 3px solid var(--lamp); text-align: center; }
+dialog::backdrop { background: #090720cc; }
+dialog img { width: 100%; height: auto; }
+dialog p { margin-bottom: 1rem; }
+footer { margin-top: 3rem; }
+a { color: var(--lamp); }
+@keyframes bob { to { translate: 0 -8px; } }
+@media (prefers-reduced-motion: reduce) { .isle img { animation: none; } }
