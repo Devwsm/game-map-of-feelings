@@ -11,11 +11,11 @@ Campaign mini game 3D pixel open world untuk album Map of Feelings (Whisnu Santi
 ## Rencana
 
 - [x] Tahap 1: landing intro, pulau pixel dari artwork, aset dikompres
-- [ ] Tahap 2: prototipe jelajah satu pulau (karakter, gerak keyboard/sentuh)
+- [x] Tahap 2: jelajah per pulau di `/jelajah/{lagu}` (karakter, keyboard/sentuh, titik lagu)
 - [ ] Tahap 3: peta open world 10 pulau, audio tiap titik
 - [ ] Tahap 4: auto deploy GitHub Actions + SSH ke shared hosting
 
 ## Belum diputuskan
 
 - Pasangan audio emosi (`assets/audio`) dengan tiap lagu.
-- Teknik render 3D (usulan: isometrik canvas 2D, aset pra-render).
+- Apa yang terjadi di titik lagu selain menampilkan artwork (cuplikan audio?).

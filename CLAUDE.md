@@ -4,6 +4,7 @@
 
 - Laravel + Vite, target shared hosting; tanpa database, queue, atau proses daemon.
 - Ringan: halaman disajikan server apa adanya, 3D dipra-render jadi gambar, audio diunduh hanya saat diputar.
+- Render: isometrik canvas 2D tanpa library. Data pulau (`public/assets/map`, grid 20x20) dibuat dari artwork.
 - Gambar WebP, audio MP3 VBR (q 3). Jangan commit WAV atau file mentah.
 - Teks antarmuka bahasa Indonesia. Daftar lagu ada di `config/songs.php`.
 
