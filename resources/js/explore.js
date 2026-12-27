@@ -14,6 +14,10 @@ try {
 }
 const fragments = portals.filter((k) => done.includes(k)).length;
 const complete = fragments === portals.length;
+const festival =
+    !slug &&
+    complete &&
+    new URLSearchParams(location.search).get("peta") === "festival";
 const world = slug
     ? all[slug]
     : {
@@ -540,7 +544,7 @@ const paper = pix(
     { k: "#5a3a26", p: "#fff1c9", l: "#b5793f" },
 );
 const GUIDE = {
-    hub: "Ikuti jalan berwarna ke portal, kumpulkan 9 Fragmen Rasa. Cari 6 spot foto di pinggir pulau. Mercusuar terbuka setelah semuanya terkumpul.",
+    hub: "Ikuti jalan berwarna ke portal, kumpulkan 9 Fragmen Rasa. Cari 6 spot foto di pinggir pulau. Setelah semuanya terkumpul, kapal pesiar datang di dermaga selatan.",
     "aku-harus-pergi":
         "Jalan ke utara lewat papan yang utuh. Hindari lubang. Papan di belakangmu runtuh.",
     "tak-peka":
@@ -1122,6 +1126,107 @@ function photo(name) {
     );
     sfx("pickup");
 }
+const shipArt = make(176, 110, (g) => {
+    for (let y = 0; y < 30; y++)
+        paint(
+            g,
+            y < 6 ? "#c4455a" : "#f7f1e3",
+            6 + y * 0.9,
+            70 + y,
+            164 - y * 1.8,
+            1,
+        );
+    paint(g, "#201634", 30, 94, 116, 4);
+    paint(g, "#fffaf0", 30, 46, 112, 24);
+    paint(g, "#e6dcc8", 46, 26, 80, 20);
+    for (let x = 38; x < 136; x += 12) paint(g, "#ffcf6a", x, 54, 7, 8);
+    for (let x = 52; x < 118; x += 11) paint(g, "#5ab0ff", x, 31, 6, 8);
+    [62, 96].forEach((x) => {
+        paint(g, "#c4455a", x, 6, 14, 20);
+        paint(g, "#201634", x, 6, 14, 4);
+    });
+    for (let x = 10; x < 168; x += 9)
+        paint(g, ["#ff6f9c", "#ffd84d", "#7dffa8"][x % 3], x, 66, 5, 4);
+});
+function dialog(title, lines, yes, onYes) {
+    const { box, close } = modal(title);
+    lines.forEach((text) =>
+        box.append(
+            Object.assign(document.createElement("p"), { textContent: text }),
+        ),
+    );
+    box.append(
+        button(
+            yes,
+            "margin:6px;background:#f4c56b;color:#201634;font-weight:bold",
+            () => {
+                close();
+                onYes();
+            },
+        ),
+        button("Nanti dulu", "margin:6px", close),
+    );
+    sfx("chime");
+}
+const invite = () =>
+    dialog(
+        "🚢 Undangan berlayar",
+        [
+            '"Kamu sudah mengumpulkan semua Fragmen Rasa!"',
+            '"Ikut aku ke kota dermaga. Malam ini ada festival untuk merayakan perjalananmu."',
+        ],
+        "Ayo berlayar!",
+        () =>
+            travel(
+                `${data.hubUrl}?peta=festival`,
+                portals.map((key) => colorsOf(key)[0]).slice(0, 3),
+            ),
+    );
+function artPopup(key) {
+    const tone = colorsOf(key),
+        song = all[key];
+    const { box, close } = modal(song.title);
+    box.style.cssText += `;max-width:380px;border-color:${tone[0]}`;
+    const image = Object.assign(new Image(), {
+        src: `${data.assets.artwork}/${key}.webp`,
+        alt: `Artwork ${song.title}`,
+    });
+    image.style.cssText = `display:block;width:min(260px,36vh);margin:auto;box-shadow:0 0 28px ${tone[0]}`;
+    const link = Object.assign(document.createElement("a"), {
+        href: song.spotify,
+        target: "_blank",
+        rel: "noopener",
+        textContent: "♫ Dengarkan lengkap di Spotify",
+    });
+    link.style.cssText =
+        "display:block;margin:8px 0;padding:10px;background:#1db954;color:#07150c;font-weight:bold;text-decoration:none";
+    const listen = button("▶ Putar cuplikan", "margin:4px", () => {
+        music.src = music.src.replace(
+            /[^/]+\.mp3$/,
+            `${song.audio ?? "landing"}.mp3`,
+        );
+        music.volume = 0.8;
+        play();
+    });
+    const back = button("Tutup", "margin:4px", () => {
+        if (!music.src.endsWith("landing.mp3")) {
+            music.src = music.src.replace(/[^/]+\.mp3$/, "landing.mp3");
+            music.volume = 0.12;
+            play();
+        }
+        close();
+    });
+    box.append(
+        image,
+        Object.assign(document.createElement("p"), {
+            textContent: `bersama ${song.artist ?? "Whisnu Santika"}`,
+        }),
+        link,
+        listen,
+        back,
+    );
+    sfx("paper");
+}
 function achievement() {
     const { box, close } = modal("Pencapaian terbuka!");
     const preview = document.createElement("img");
@@ -1175,11 +1280,14 @@ const label_ = (text, x, y) =>
         y: y * T + 26,
         name: text,
     });
-const atBoard = () => !slug && near(40, 38, 2.5);
+const atBoard = () => !slug && !festival && near(40, 38, 2.5);
 view.addEventListener("click", (e) => {
     const k = innerWidth / view.width;
+    if (festival && !paused)
+        level.tap(e.clientX / k + cam[0], e.clientY / k + cam[1]);
     if (
         !slug &&
+        !festival &&
         !paused &&
         Math.hypot(
             e.clientX / k + cam[0] - (40 * T + 8),
@@ -1310,14 +1418,217 @@ function readNotes() {
 }
 
 const worlds = {
+    festival() {
+        grid(56, 42, "p");
+        area(0, 33, 56, 9, "w");
+        area(24, 31, 9, 8, "b");
+        [
+            [0, 0, 56, 3],
+            [0, 3, 3, 27],
+            [53, 3, 3, 27],
+        ].forEach(([x, y, w, h]) => area(x, y, w, h, "."));
+        [6, 14, 22, 34, 42, 50].forEach((x, i) =>
+            add(
+                boxed(
+                    house(["#8a4b5c", "#4f5f8f", "#7a5a3a"][i % 3]),
+                    [0, 64, 30],
+                ),
+                x,
+                7,
+            ),
+        );
+        const stands = portals.map((key, i) => {
+            const x = 8 + (i % 5) * 10 + (i > 4 ? 5 : 0),
+                y = i > 4 ? 23 : 15,
+                tone = colorsOf(key);
+            const img = boxed(
+                make(48, 62, (g) => {
+                    paint(g, "#5a3626", 8, 46, 4, 16);
+                    paint(g, "#5a3626", 36, 46, 4, 16);
+                    paint(g, tone[0], 0, 0, 48, 50);
+                    paint(g, tone[1], 3, 3, 42, 44);
+                }),
+                [0, 34, 10],
+            );
+            const picture = cover(key),
+                draw = () =>
+                    img.getContext("2d").drawImage(picture, 5, 5, 38, 38);
+            if (picture.complete && picture.naturalWidth) draw();
+            else picture.addEventListener("load", draw);
+            add(img, x, y);
+            glow(x, y - 2, 4, rgb(tone[0]));
+            return { key, x, y };
+        });
+        const tent = (tone) =>
+            boxed(
+                make(48, 40, (g) => {
+                    paint(g, "#5a3626", 6, 18, 3, 22);
+                    paint(g, "#5a3626", 39, 18, 3, 22);
+                    for (let x = 0; x < 48; x += 8)
+                        paint(
+                            g,
+                            x % 16 ? "#fff1c9" : tone,
+                            x,
+                            4 + Math.abs(x - 20) / 6,
+                            8,
+                            14,
+                        );
+                    paint(g, "#8a5a36", 6, 27, 36, 9);
+                    ["#ffd84d", "#ff6f7d", "#7dffa8"].forEach((c, i) =>
+                        paint(g, c, 12 + i * 10, 23, 6, 4),
+                    );
+                }),
+                [0, 36, 10],
+            );
+        [
+            [6, 19],
+            [50, 19],
+            [6, 28],
+            [50, 28],
+            [16, 29],
+            [40, 29],
+        ].forEach(([x, y], i) => {
+            add(tent(colorsOf(portals[i])[0]), x, y);
+            lantern(x + 2, y);
+        });
+        add(
+            boxed(
+                make(96, 48, (g) => {
+                    paint(g, "#5a3626", 0, 30, 96, 18);
+                    paint(g, "#8a5a36", 0, 26, 96, 6);
+                    paint(g, "#c4455a", 4, 0, 88, 8);
+                    [6, 86].forEach((x) => paint(g, "#3d3852", x, 6, 4, 22));
+                    paint(g, "#ffd84d", 42, 10, 12, 10);
+                    paint(g, "#ffd84d", 46, 20, 4, 6);
+                }),
+                [0, 96, 16],
+            ),
+            28,
+            11,
+        );
+        add(shipArt, 40, 41, false);
+        start(28, 30);
+        progress(fragments, portals.length);
+        const people = Array.from({ length: 16 }, (_, i) => ({
+            x: (5 + rnd(46)) * T,
+            y: (12 + rnd(17)) * T,
+            tone: colorsOf(portals[i % 9])[i % 3],
+            phase: rnd(6),
+        }));
+        const artNear = () => stands.find((a) => near(a.x, a.y + 1, 1.8));
+        const atStage = () => near(28, 12, 3),
+            atShip = () => near(30, 38, 2);
+        const home = () =>
+            dialog(
+                "🚢 Kembali berlayar?",
+                ["Kapal siap mengantarmu pulang ke Peta Mula."],
+                "Pulang",
+                () => travel(data.hubUrl, colorsOf(portals[0])),
+            );
+        onAct = () => {
+            const a = artNear();
+            if (a) artPopup(a.key);
+            else if (atStage()) achievement();
+            else if (atShip()) home();
+        };
+        let told = null,
+            burst = 1;
+        return {
+            petals: "#ffd84d",
+            tap: (x, y) => {
+                const a = stands.find(
+                    (a_) =>
+                        Math.hypot(x - (a_.x * T + 8), y - (a_.y * T - 16)) <
+                        30,
+                );
+                if (a) artPopup(a.key);
+            },
+            floor(g) {
+                // bianglala
+                const ox = 46 * T,
+                    oy = 10 * T;
+                for (let i = 0; i < 10; i++) {
+                    const a = time * 0.4 + i * 0.628,
+                        x = ox + Math.cos(a) * 56,
+                        y = oy + Math.sin(a) * 56;
+                    g.strokeStyle = "#d8d0f0";
+                    g.beginPath();
+                    g.moveTo(ox, oy);
+                    g.lineTo(x, y);
+                    g.stroke();
+                    paint(g, colorsOf(portals[i % 9])[0], x - 6, y - 4, 12, 10);
+                }
+                // umbul-umbul dan lampion
+                [11, 19, 27].forEach((row) => {
+                    for (let x = 4; x < 52; x += 1.5) {
+                        const y = row * T + Math.sin(x * 0.8) * 6;
+                        paint(g, "#4a2a3c", x * T, y - 2, 24, 1);
+                        paint(
+                            g,
+                            colorsOf(portals[Math.floor(x) % 9])[0],
+                            x * T + 4,
+                            y + Math.sin(time * 3 + x),
+                            6,
+                            8,
+                        );
+                    }
+                });
+                people.forEach((n) => {
+                    const hop = Math.abs(Math.sin(time * 3 + n.phase)) * 4;
+                    paint(g, "rgb(0 0 0 / .25)", n.x - 4, n.y, 10, 3);
+                    paint(g, n.tone, n.x - 3, n.y - 9 - hop, 8, 9);
+                    paint(g, "#e8b48a", n.x - 2, n.y - 15 - hop, 6, 6);
+                    paint(g, "#2a1c24", n.x - 2, n.y - 17 - hop, 6, 3);
+                });
+                g.font = "bold 9px monospace";
+                g.textAlign = "center";
+                g.fillStyle = "#3a2038";
+                g.fillText("PANGGUNG PENCAPAIAN", 28 * T + 8, 12 * T + 10);
+                stands.forEach((a) =>
+                    g.fillText(all[a.key].title, a.x * T + 8, a.y * T + 24),
+                );
+            },
+            update() {
+                if (time > burst) {
+                    burst = time + 0.8;
+                    const tone = colorsOf(
+                            portals[Math.floor(Math.random() * 9)],
+                        ),
+                        x = cam[0] + Math.random() * view.width,
+                        y = cam[1] + 20 + Math.random() * view.height * 0.4;
+                    for (let i = 0; i < 30; i++)
+                        drops.push({
+                            x,
+                            y,
+                            vx: Math.cos(i * 0.21) * (40 + (i % 3) * 25),
+                            vy: Math.sin(i * 0.21) * (40 + (i % 3) * 25) - 40,
+                            life: 0.9,
+                            color: tone[i % 3],
+                        });
+                    sfx("pop", 0.6);
+                }
+                const here =
+                    artNear()?.key ??
+                    (atStage() ? "stage" : atShip() ? "ship" : null);
+                if (here && here !== told) {
+                    if (here === "ship") home();
+                    else
+                        say(
+                            here === "stage"
+                                ? "Panggung: tekan AKSI untuk kartu pencapaian."
+                                : `${all[here].title}: tekan AKSI atau ketuk untuk melihat.`,
+                        );
+                }
+                told = here;
+            },
+        };
+    },
     hub() {
-        grid(96, 66, "w");
+        grid(72, 74, "w");
         const cx = 34,
             cy = 33;
         round(cx, cy, 30, ".");
         round(cx, cy + 2, 10, "p");
-        for (let y = 0; y < H; y++)
-            for (let x = 68; x < W; x++) map[y][x] = "#";
         const list = complete
             ? [...portals, ...Object.keys(data.bonus)]
             : portals;
@@ -1556,30 +1867,6 @@ const worlds = {
         glow(cx, cy - 12, complete ? 9 : 4);
         label_("MERCUSUAR", cx, cy - 2);
 
-        // ---- ruang dalam mercusuar ----
-        area(73, 27, 21, 13, "f");
-        [
-            [74, 29],
-            [92, 29],
-            [74, 37],
-            [92, 37],
-        ].forEach(([x, y]) => lantern(x, y));
-        add(
-            boxed(
-                make(36, 34, (g) => {
-                    paint(g, "#6b6478", 4, 22, 28, 12);
-                    paint(g, "#948a9c", 0, 18, 36, 6);
-                    paint(g, "#ffd84d", 11, 0, 14, 12);
-                    paint(g, "#ffd84d", 6, 2, 24, 4);
-                    paint(g, "#ffd84d", 16, 12, 4, 6);
-                    paint(g, "#fff6b0", 14, 2, 3, 7);
-                }),
-                [0, 30, 14],
-            ),
-            83,
-            31,
-        );
-
         [
             [cx - 6, cy - 1],
             [cx + 6, cy - 1],
@@ -1611,41 +1898,42 @@ const worlds = {
         scatter(14, () => stump);
         scatter(20, () => rock);
         scatter(90, () => bush, ".", false);
+        // ---- dermaga selatan, kapal pesiar muncul setelah semua selesai ----
+        brush(
+            [
+                [cx, cy + 2],
+                [cx - 3, 46],
+                [cx, 55],
+            ],
+            1.2,
+            "p",
+        );
+        area(cx - 1, 55, 3, 11, "b");
+        [55, 60].forEach((y) => {
+            lantern(cx - 1, y);
+            lantern(cx + 1, y);
+        });
+        if (complete) {
+            add(shipArt, cx, 70, false);
+            glow(cx, 68, 6, "255 230 150");
+            label_("KAPAL PESIAR", cx, 63);
+        }
         start(cx, cy + 3);
         progress(fragments, portals.length);
 
         const spotNear = () => SPOTS.find((s_) => near(s_.x, s_.y + 2, 2.2));
-        const atDoor = () => near(cx, cy - 2, 1.6);
+        const atShip = () => complete && near(cx, 64, 2);
         let told = null;
         onAct = () => {
-            if (player.x > 68 * T) {
-                if (near(83, 32, 2.5)) achievement();
-                return;
-            }
-            if (atDoor()) {
-                if (!complete)
-                    return say(
-                        `Pintu mercusuar terkunci. Kumpulkan ${portals.length - fragments} fragmen lagi.`,
-                    );
-                sfx("portal");
-                Object.assign(player, { x: 83 * T + 8, y: 36 * T + 8 });
-                return say(
-                    "Di dalam mercusuar. Sentuh piala dengan AKSI, keluar lewat keset di bawah.",
-                );
-            }
+            if (atShip()) return invite();
             const spot = spotNear();
             if (spot) photo(spot.name);
         };
         const todo = gates.find((g) => !done.includes(g.key));
         return {
             petals: "#f7a8c4",
-            next: todo ? [todo.x, todo.y] : complete ? [cx, cy - 2] : null,
+            next: todo ? [todo.x, todo.y] : complete ? [cx, 64] : null,
             doors: Object.fromEntries(gates.map((g) => [g.key, g])),
-            get indoor() {
-                return player.x > 68 * T ? "room" : undefined;
-            },
-            focus: () =>
-                player.x > 68 * T ? { x: player.x, y: 32.5 * T } : null,
             floor(g) {
                 g.drawImage(deco, 0, 0);
                 if (complete)
@@ -1681,37 +1969,15 @@ const worlds = {
                         (s_.y + 3) * T + 6,
                     ),
                 );
-                // galeri artwork dan keset keluar di dalam mercusuar
-                portals.forEach((key, i) => {
-                    const x = (74 + i * 2.1) * T,
-                        image = cover(key);
-                    paint(g, "#ffd84d", x - 2, 25 * T - 2, 32, 32);
-                    if (image.complete && image.naturalWidth)
-                        g.drawImage(image, x, 25 * T, 28, 28);
-                });
-                paint(g, "#c4455a", 82 * T, 38 * T, 3 * T, T + 6);
-                g.fillStyle = "#fff";
-                g.fillText("KELUAR", 83 * T + 8, 39 * T + 2);
             },
             update() {
                 const hit = gates.find((g) => near(g.x, g.y));
                 if (hit) travel(`${data.hubUrl}/${hit.key}`, colorsOf(hit.key));
-                if (player.x > 68 * T && player.y > 38 * T) {
-                    sfx("portal");
-                    Object.assign(player, {
-                        x: cx * T + 8,
-                        y: (cy - 1) * T + 8,
-                    });
+                const here = atShip() ? "ship" : (spotNear()?.name ?? null);
+                if (here && here !== told) {
+                    if (here === "ship") invite();
+                    else say(`${here}: tekan AKSI untuk berfoto.`);
                 }
-                const here = atDoor() ? "door" : (spotNear()?.name ?? null);
-                if (here && here !== told)
-                    say(
-                        here === "door"
-                            ? complete
-                                ? "AKSI untuk masuk mercusuar."
-                                : "Mercusuar terbuka setelah semua fragmen terkumpul."
-                            : `${here}: tekan AKSI untuk berfoto.`,
-                    );
                 told = here;
             },
         };
@@ -2574,7 +2840,7 @@ const worlds = {
 };
 worlds["sumpah-percuma"] = worlds["pesan-rindu"];
 
-const level = (worlds[slug ?? "hub"] ?? worlds.hub)();
+const level = (worlds[festival ? "festival" : (slug ?? "hub")] ?? worlds.hub)();
 Object.assign(player, spawn);
 const ENDS = {
     "aku-harus-pergi": [20, 8],
@@ -2588,7 +2854,7 @@ const ENDS = {
     "sorak-sepi": [14, 7],
     "sumpah-percuma": [22, 6],
 };
-if (!slug) papers = [{ thing: add(paper, 31, 40, false) }];
+if (!slug && !festival) papers = [{ thing: add(paper, 31, 40, false) }];
 if (ENDS[slug]) story(...ENDS[slug]);
 if (!slug)
     trophies = [...portals, ...Object.keys(data.bonus)]
@@ -3244,7 +3510,8 @@ $("story-close").addEventListener("click", () => {
     show("story-panel", false);
     audio ??= new AudioContext();
     if (!muted) play();
-    if (!slug && complete) achievement();
+    if (!slug && complete && !festival)
+        say("Kapal pesiar sudah sandar di dermaga selatan. Ikuti jejak titik!");
 });
 $("map-button").addEventListener("click", () => show("map-panel", true));
 $("map-close").addEventListener("click", () => show("map-panel", false));
@@ -3306,9 +3573,21 @@ $("world-mission").textContent = world.mission;
 }
 $("story-title").textContent = world.place;
 $("story-text").style.whiteSpace = "pre-line";
-$("story-text").textContent = slug
-    ? `${world.story}\n\nCara main: kumpulkan 4 kenangan, lalu misi utama. ${GUIDE[slug] ?? GUIDE["pesan-rindu"]} Kertas panduan menunjukkan arah.`
-    : `${world.story}\n\n${GUIDE.hub}`;
+if (festival)
+    Object.assign(world, {
+        place: "Kota Dermaga",
+        mission: "Nikmati festival dan lihat semua artwork",
+        story: "Kapal bersandar. Seluruh kota merayakan perjalananmu. Dekati artwork lalu tekan AKSI, atau ketuk gambarnya.",
+    });
+$("world-title").textContent = world.place;
+$("world-mission").textContent = world.mission;
+if (festival) $("world-emotion").textContent = `FESTIVAL · ${DAY[0]}`;
+$("story-title").textContent = world.place;
+$("story-text").textContent = festival
+    ? world.story
+    : slug
+      ? `${world.story}\n\nCara main: kumpulkan 4 kenangan, lalu misi utama. ${GUIDE[slug] ?? GUIDE["pesan-rindu"]} Kertas panduan menunjukkan arah.`
+      : `${world.story}\n\n${GUIDE.hub}`;
 $("story-panel").hidden = false;
 
 let zoom = 1;
