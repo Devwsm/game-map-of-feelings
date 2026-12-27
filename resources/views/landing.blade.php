@@ -53,6 +53,36 @@
         <span>MAP OF FEELINGS · FROM WHISNU'S STORY TO EVERYONE'S STORY</span>
         <span>© WSM</span>
     </footer>
+    @unless (app()->isProduction())
+        <button type="button" id="reset-progress"
+            style="position:fixed;right:16px;bottom:16px;padding:10px 14px;font:inherit;background:#c4455a;color:#fff;border:2px solid #fff;cursor:pointer">Reset
+            progres (uji coba)</button>
+    @endunless
+    <script>
+        (() => {
+            let done = [];
+            try {
+                done = JSON.parse(localStorage.getItem('mof-progress')) || [];
+            } catch {
+                done = [];
+            }
+            document.querySelectorAll('.world-card').forEach((card) => {
+                const slug = card.getAttribute('href').split('/').pop();
+                if (slug === 'peta-mula') return;
+                const ok = done.includes(slug),
+                    badge = document.createElement('small');
+                badge.textContent = ok ? '✔ Selesai' : '🔒 Belum selesai';
+                badge.style.cssText = `display:block;margin-top:6px;color:${ok ? '#7dffa8' : '#a9a3c4'}`;
+                if (ok) card.style.borderColor = '#f4c56b';
+                card.append(badge);
+            });
+            document.getElementById('reset-progress')?.addEventListener('click', () => {
+                if (!confirm('Hapus semua progres di perangkat ini?')) return;
+                ['mof-progress', 'mof-mute'].forEach((key) => localStorage.removeItem(key));
+                location.reload();
+            });
+        })();
+    </script>
 </body>
 
 </html>

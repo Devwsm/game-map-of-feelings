@@ -145,6 +145,36 @@ const SFX = {
     fall: [[900, 80, 0.75, 0.14, "square"]],
     sizzle: [[5000, 2500, 0.6, 0.18, "noise"]],
     crack: [[900, 120, 0.12, 0.12, "noise"]],
+    water: [
+        [700, 350, 0.9, 0.05, "noise"],
+        [520, 780, 0.12, 0.04, "sine", 0.3],
+        [640, 900, 0.1, 0.03, "sine", 0.55],
+    ],
+    wind: [[500, 900, 1.6, 0.04, "noise"]],
+    bird: [
+        [2400, 3300, 0.09, 0.04, "sine"],
+        [2900, 2200, 0.1, 0.035, "sine", 0.13],
+        [3100, 3600, 0.07, 0.03, "sine", 0.28],
+    ],
+    cricket: [
+        [4300, 4300, 0.05, 0.02, "triangle"],
+        [4300, 4300, 0.05, 0.02, "triangle", 0.09],
+        [4300, 4300, 0.05, 0.02, "triangle", 0.18],
+    ],
+    chime: [
+        [1568, 1568, 0.9, 0.035, "sine"],
+        [2093, 2093, 0.8, 0.025, "sine", 0.18],
+    ],
+    fire: [
+        [2600, 900, 0.03, 0.07, "noise"],
+        [1800, 700, 0.02, 0.06, "noise", 0.14],
+        [3000, 1200, 0.02, 0.05, "noise", 0.31],
+    ],
+    paper: [
+        [5200, 2000, 0.16, 0.08, "noise"],
+        [3800, 1600, 0.12, 0.06, "noise", 0.1],
+    ],
+    tap: [[900, 600, 0.05, 0.09, "sine"]],
     pickup: [
         [660, 660, 0.09, 0.12, "square"],
         [880, 880, 0.09, 0.12, "square", 0.08],
@@ -277,6 +307,7 @@ const tree = (colors) =>
         }),
         [0, 9, 8],
     );
+const swaying = (img) => Object.assign(img, { sway: true });
 const house = (roof) =>
     make(80, 72, (g) => {
         paint(g, "#5a3626", 8, 32, 64, 38);
@@ -375,7 +406,9 @@ const scatter = (n, img, tiles = ".", solid = true) => {
     }
 };
 const forest = (n, kind) => {
-    const set = [0, 1, 2].map(() => tree(trees[kind]));
+    const set = [0, 1, 2].map(() =>
+        Object.assign(tree(trees[kind]), { sway: true }),
+    );
     scatter(n, () => set[Math.floor(rnd(3))]);
 };
 
@@ -560,7 +593,6 @@ function fragment(x, y) {
             cover.src = `${data.assets.artwork}/${slug}.webp`;
             $("complete-title").textContent = world.title;
             $("complete-text").textContent = world.ending;
-            show("complete-panel", true);
             playSong();
         }
     };
@@ -612,6 +644,7 @@ function readPapers() {
         );
     }
     reading = hit;
+    if (hit) sfx("paper", 1);
 }
 let read = 0;
 function story(tx, ty) {
@@ -662,6 +695,105 @@ const scroll = make(14, 14, (g) => {
 });
 // ---- papan misi dan kartu pencapaian ----
 let cam = [0, 0];
+const forced = new URLSearchParams(location.search).get("jam");
+const hour = forced !== null ? Number(forced) % 24 : new Date().getHours();
+// nama, warna langit, kekuatan lampu, geser bayangan, panjang bayangan
+const DAY =
+    hour >= 5 && hour < 10
+        ? ["Pagi", "rgb(255 190 140 / .14)", 1, -7, 1.3]
+        : hour >= 10 && hour < 15
+          ? ["Siang", "rgb(255 255 220 / .03)", 0.5, 0, 0.8]
+          : hour >= 15 && hour < 18
+            ? ["Sore", "rgb(255 110 40 / .2)", 1.3, 8, 1.5]
+            : ["Malam", "rgb(12 18 70 / .48)", 2.3, 3, 1];
+const night = DAY[0] === "Malam";
+const cleared = slug ? done.includes(slug) : complete;
+let dust = [],
+    nextAmbient = 2;
+function ambient(dt) {
+    if (player.walk && !jump && Math.random() < dt * 9)
+        dust.push({
+            x: player.x + Math.random() * 8 - 4,
+            y: player.y + 2,
+            life: 0.5,
+        });
+    dust = dust.filter((d) => (d.life -= dt) > 0);
+    if (time < nextAmbient) return;
+    nextAmbient = time + 2 + Math.random() * 3;
+    const near_ = [
+        [-2, 0],
+        [2, 0],
+        [0, 2],
+        [0, -2],
+    ].some(
+        ([a, b]) =>
+            map[Math.floor(player.y / T) + b]?.[
+                Math.floor(player.x / T) + a
+            ] === "w",
+    );
+    const pool = [
+        near_ ? "water" : "wind",
+        night ? "cricket" : "bird",
+        "chime",
+        ...(glows.length ? ["fire"] : []),
+    ];
+    sfx(pool[Math.floor(Math.random() * pool.length)]);
+}
+function flyers() {
+    if (night) {
+        for (let i = 0; i < 40; i++)
+            if ((time + i) % 3 > 0.5)
+                paint(
+                    ctx,
+                    "#fff",
+                    (i * 149) % view.width,
+                    (i * 71) % (view.height * 0.6),
+                    1,
+                    1,
+                );
+        for (let i = 0; i < 14; i++) {
+            const x =
+                    (i * 113 + Math.sin(time + i) * 30 + view.width) %
+                    view.width,
+                y =
+                    (i * 67 + Math.cos(time * 0.8 + i) * 20 + view.height) %
+                    view.height;
+            paint(ctx, "rgb(220 255 120 / .25)", x - 2, y - 2, 6, 6);
+            paint(ctx, "#eaff8a", x, y, 2, 2);
+        }
+    } else {
+        for (let i = 0; i < 5; i++) {
+            const x = ((i * 211 + time * 14) % (view.width + 40)) - 20,
+                y = ((i * 97) % view.height) + Math.sin(time * 2 + i) * 14,
+                wing = Math.abs(Math.sin(time * 9 + i)) * 4 + 1;
+            paint(
+                ctx,
+                ["#ffd84d", "#ff8fb0", "#9be7ff"][i % 3],
+                x - wing,
+                y,
+                wing,
+                3,
+            );
+            paint(ctx, "#fff", x + 1, y, wing, 3);
+            paint(ctx, "#3a2038", x, y, 1, 4);
+        }
+    }
+    // bayangan awan yang lewat
+    for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = "rgb(10 10 40 / .07)";
+        ctx.beginPath();
+        ctx.ellipse(
+            ((i * 260 + time * 7) % (view.width + 240)) - 120,
+            50 + i * 90,
+            100,
+            34,
+            0,
+            0,
+            6.3,
+        );
+        ctx.fill();
+    }
+}
 function modal(title) {
     paused = true;
     keys.clear();
@@ -685,15 +817,33 @@ function modal(title) {
 function missionBoard() {
     const { box, close } = modal(`Papan Misi (${fragments}/${portals.length})`);
     portals.forEach((key) => {
-        const row = document.createElement("p"),
+        const row = document.createElement("div"),
             ok = done.includes(key);
-        row.style.cssText = `text-align:left;margin:6px 0;padding:8px;border-left:6px solid ${colorsOf(key)[0]};background:#ffffff0d`;
-        row.append(
+        row.style.cssText = `display:flex;gap:10px;align-items:center;text-align:left;margin:6px 0;padding:8px;border-left:6px solid ${ok ? colorsOf(key)[0] : "#555"};background:#ffffff0d`;
+        const thumb = document.createElement("div"),
+            img = Object.assign(new Image(), {
+                src: `${data.assets.artwork}/${key}.webp`,
+                alt: ok ? all[key].title : "Belum terbuka",
+            });
+        thumb.style.cssText =
+            "position:relative;flex:0 0 64px;height:64px;overflow:hidden;background:#000";
+        img.style.cssText = `width:100%;height:100%;${ok ? "" : "filter:grayscale(1) blur(5px) brightness(.45)"}`;
+        thumb.append(img);
+        if (!ok)
+            thumb.append(
+                Object.assign(document.createElement("span"), {
+                    textContent: "🔒",
+                    style: "position:absolute;inset:0;display:grid;place-items:center;font-size:24px",
+                }),
+            );
+        const text = document.createElement("div");
+        text.append(
             Object.assign(document.createElement("strong"), {
                 textContent: `${ok ? "✔" : "□"} ${all[key].title}: `,
             }),
             GUIDE[key] ?? all[key].mission,
         );
+        row.append(thumb, text);
         box.append(row);
     });
     if (complete)
@@ -976,7 +1126,7 @@ const worlds = {
             );
             area(x - 2, y - 1, 5, 3, "p");
             const door = add(gate(colorsOf(key)), x, y, false);
-            door.name = all[key].title;
+            door.name = `${done.includes(key) ? "✔ " : ""}${all[key].title}`;
             door.spark = colorsOf(key);
             glows.push({
                 x: x * T + 8,
@@ -984,7 +1134,27 @@ const worlds = {
                 r: 40,
                 color: rgb(colorsOf(key)[0]),
             });
-            if (done.includes(key)) glow(x, y, 4);
+            if (done.includes(key)) {
+                glow(x, y, 4);
+                add(
+                    pix(
+                        [
+                            ".kkkkk.",
+                            "kyyyyyk",
+                            "kyyyygk",
+                            "kgyygyk",
+                            "kyggyyk",
+                            "kyygyyk",
+                            ".kkkkk.",
+                        ],
+                        { k: "#3a2038", y: "#ffd84d", g: "#1d7a46" },
+                        2,
+                    ),
+                    x + 1,
+                    y - 1,
+                    false,
+                );
+            }
             return { key, x, y };
         });
         add(
@@ -1807,6 +1977,18 @@ const ENDS = {
 };
 if (!slug) papers = [{ thing: add(paper, 22, 26, false) }];
 if (ENDS[slug]) story(...ENDS[slug]);
+if (cleared)
+    scatter(
+        90,
+        () =>
+            pix([".a.", "aya", ".a.", ".g.", ".g."], {
+                a: colorsOf(slug ?? "ytta")[Math.floor(rnd(3))],
+                y: "#fff6b0",
+                g: "#3f8f45",
+            }),
+        ".pfsrdb",
+        false,
+    );
 const foot = (x, y) => {
     const t = map[Math.floor(y / T)]?.[Math.floor(x / T)];
     return (
@@ -2000,12 +2182,46 @@ function render() {
                     47,
                 );
                 ctx.restore();
-            } else
+            } else {
+                const solidThing = t.img.box;
+                if (solidThing && t.img.height > 12) {
+                    ctx.fillStyle = "rgb(10 5 30 / .25)";
+                    ctx.beginPath();
+                    ctx.ellipse(
+                        t.x + DAY[3],
+                        t.y - 1,
+                        t.img.width * 0.28 * DAY[4],
+                        4,
+                        0,
+                        0,
+                        6.3,
+                    );
+                    ctx.fill();
+                }
+                const bob =
+                    !solidThing && t.img.height <= 24
+                        ? Math.sin(time * 4 + t.x) * 2 - 1
+                        : 0;
+                ctx.save();
+                ctx.translate(Math.round(t.x), Math.round(t.y + bob));
+                if (t.img.sway)
+                    ctx.transform(
+                        1,
+                        0,
+                        Math.sin(time * 1.4 + t.x) * 0.03,
+                        1,
+                        0,
+                        0,
+                    );
                 ctx.drawImage(
                     t.img,
-                    Math.round(t.x - t.img.width / 2),
-                    Math.round(t.y - t.img.height),
+                    -Math.round(t.img.width / 2),
+                    -t.img.height,
                 );
+                if (bob && (time + t.x) % 1.2 < 0.3)
+                    paint(ctx, "#fff", 6, -t.img.height - 2, 2, 2);
+                ctx.restore();
+            }
             ctx.globalAlpha = 1;
             t.spark?.forEach((color, i) => {
                 for (let k = 0; k < 4; k++) {
@@ -2036,19 +2252,46 @@ function render() {
             }
         });
     drops.forEach((d) => paint(ctx, d.color, d.x, d.y, 2, 2));
+    dust.forEach((d) =>
+        paint(
+            ctx,
+            `rgb(255 240 210 / ${d.life})`,
+            d.x,
+            d.y - (0.5 - d.life) * 10,
+            3,
+            3,
+        ),
+    );
+    if (cleared)
+        for (let i = 0; i < 60; i++) {
+            const x = cx + ((i * 131) % view.width),
+                y =
+                    cy +
+                    ((((i * 83 - time * 18) % view.height) + view.height) %
+                        view.height);
+            if ((time * 3 + i) % 4 < 2) {
+                paint(ctx, "#fff6b0", x - 2, y, 5, 1);
+                paint(ctx, "#fff6b0", x, y - 2, 1, 5);
+            }
+        }
     arrow();
     if (level.tint) paint(ctx, level.tint, cx, cy, view.width, view.height);
+    paint(ctx, DAY[1], cx, cy, view.width, view.height);
     ctx.globalCompositeOperation = "lighter";
     glows.forEach(({ x: gx, y: gy, r, color, fly }) => {
         const x = gx + (fly ? Math.sin(time + fly) * 14 : 0),
             y = gy + (fly ? Math.cos(time * 0.7 + fly) * 10 : 0);
         const light = ctx.createRadialGradient(x, y, 0, x, y, r);
-        light.addColorStop(0, `rgb(${color} / .35)`);
+        light.addColorStop(
+            0,
+            `rgb(${color} / ${Math.min(0.75, 0.3 * DAY[2] * (0.92 + Math.sin(time * 7 + gx) * 0.08))})`,
+        );
         light.addColorStop(1, `rgb(${color} / 0)`);
         ctx.fillStyle = light;
         ctx.fillRect(x - r, y - r, r * 2, r * 2);
     });
     ctx.restore();
+    flyers();
     if (level.petals)
         for (let i = 0; i < 45; i++)
             paint(
@@ -2180,41 +2423,59 @@ const music = Object.assign(
     new Audio(`${data.assets.island.replace("island", "audio")}/landing.mp3`),
     { loop: true, preload: "none" },
 );
-const toggle = button("Jeda lagu", "margin:8px", () =>
-    music.paused ? play() : music.pause(),
-);
-music.onplay = () => {
-    toggle.textContent = "Jeda lagu";
-};
-music.onpause = () => {
-    toggle.textContent = "Putar lagu";
-};
+// Lagu tema samar di belakang efek suara selama misi.
+music.volume = 0.12;
 function play() {
-    music.play().catch(() => {
-        toggle.textContent = "Putar lagu";
-    });
+    if (!muted) music.play().catch(() => {});
 }
 function playSong() {
     const [a, b, c] = colorsOf(slug);
-    const panel = $("complete-panel");
-    panel.style.background = `linear-gradient(rgb(12 10 28 / .55), rgb(12 10 28 / .8)), linear-gradient(135deg, ${a}, ${b}, ${c})`;
-    panel.style.border = `3px solid ${a}`;
-    panel.style.maxHeight = "92vh";
-    panel.style.overflowY = "auto";
-    $("complete-art").width = $("complete-art").height = 220;
+    const { box, close } = modal(world.title);
+    box.style.cssText += `;max-width:380px;border-color:${a};background:linear-gradient(rgb(14 11 32 / .72), rgb(14 11 32 / .94)), linear-gradient(135deg, ${a}, ${b}, ${c})`;
+    const art = Object.assign(new Image(), {
+        src: `${data.assets.artwork}/${slug}.webp`,
+        alt: `Artwork ${world.title}`,
+    });
+    art.style.cssText = `display:block;width:min(220px,30vh);margin:4px auto;border:3px solid ${a};box-shadow:0 0 28px ${a}`;
+    box.append(
+        Object.assign(document.createElement("small"), {
+            textContent: `✔ DUNIA SELESAI · ${world.artist ?? "Whisnu Santika"}`,
+        }),
+        art,
+        Object.assign(document.createElement("p"), {
+            textContent: world.ending,
+        }),
+    );
+    const wide =
+        "display:block;box-sizing:border-box;width:100%;margin-top:8px;padding:10px;font:inherit;font-weight:bold;cursor:pointer;text-decoration:none;";
     const link = Object.assign(document.createElement("a"), {
         href: world.spotify,
         target: "_blank",
         rel: "noopener",
-        textContent: "Dengarkan versi lengkap di Spotify",
-        className: "panel-button",
+        textContent: "♫ Dengarkan lengkap di Spotify",
     });
-    link.style.cssText = `display:inline-block;margin:8px;background:${a};color:#110e20;text-decoration:none;text-shadow:none`;
-    $("complete-text").after(toggle, link);
+    link.style.cssText = `${wide}background:#1db954;color:#07150c;border:2px solid #1db954`;
+    box.append(
+        link,
+        button(
+            "↻ Jelajahi lagi",
+            `${wide}background:transparent;color:#f7ecd6;border:2px solid #f7ecd6`,
+            () => location.reload(),
+        ),
+        button(
+            "⌂ Kembali ke base",
+            `${wide}background:#f4c56b;color:#201634;border:2px solid #f4c56b`,
+            () => {
+                close();
+                travel(data.hubUrl, colorsOf(slug));
+            },
+        ),
+    );
     music.src = music.src.replace(
         /[^/]+\.mp3$/,
         `${world.audio ?? "landing"}.mp3`,
     );
+    music.volume = 0.8;
     play();
 }
 
@@ -2263,11 +2524,15 @@ addEventListener("pageshow", (e) => {
 });
 
 const sound = button(
-    muted ? "Suara: mati" : "Suara: nyala",
-    "position:absolute;right:18px;top:166px;z-index:4;font-size:11px",
+    muted ? "🔇" : "🔊",
+    "position:absolute;right:18px;top:166px;z-index:40;width:42px;height:42px",
     () => {
         muted = !muted;
-        sound.textContent = muted ? "Suara: mati" : "Suara: nyala";
+        sound.textContent = muted ? "🔇" : "🔊";
+        sound.setAttribute(
+            "aria-label",
+            muted ? "Nyalakan suara" : "Matikan suara",
+        );
         try {
             localStorage.setItem("mof-mute", muted ? "1" : "0");
         } catch {
@@ -2318,9 +2583,30 @@ $("map-close").addEventListener("click", () => show("map-panel", false));
     },
 );
 $("bonus-lock").hidden = complete;
-$("world-emotion").textContent = world.emotion ?? "EPILOG";
+$("world-emotion").textContent =
+    `${world.emotion ?? "EPILOG"} · ${DAY[0]}${slug && cleared ? " · ✔ SUDAH SELESAI" : ""}`;
 $("world-title").textContent = world.place;
 $("world-mission").textContent = world.mission;
+{
+    const icon_ = Object.assign(document.createElement("canvas"), {
+            width: 32,
+            height: 32,
+        }),
+        g = icon_.getContext("2d");
+    const list = slug
+        ? colorsOf(slug)
+        : portals.slice(0, 4).map((key) => colorsOf(key)[0]);
+    list.forEach((color, i) =>
+        paint(g, color, 2 + i * 3, 2 + i * 3, 28 - i * 6, 28 - i * 6),
+    );
+    paint(g, "#fff", 14, 14, 4, 4);
+    const link =
+        document.querySelector('link[rel="icon"]') ??
+        document.head.appendChild(
+            Object.assign(document.createElement("link"), { rel: "icon" }),
+        );
+    link.href = icon_.toDataURL();
+}
 $("story-title").textContent = world.place;
 $("story-text").style.whiteSpace = "pre-line";
 $("story-text").textContent = slug
@@ -2451,6 +2737,7 @@ function frame(now) {
         });
         readNotes();
         readPapers();
+        ambient(dt);
         updateHud();
         level.update(dt);
     }
