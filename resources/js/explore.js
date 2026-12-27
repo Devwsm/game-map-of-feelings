@@ -3624,6 +3624,23 @@ $("map-close").addEventListener("click", () => show("map-panel", false));
             }),
             text,
         );
+        // Selesai: berwarna artwork dengan lencana. Belum: abu-abu, garis putus, dan gembok.
+        const ok = done.includes(key),
+            tone = colorsOf(key);
+        text.lastChild.textContent = ok
+            ? "★ Selesai · Fragmen didapat"
+            : "🔒 Belum selesai";
+        text.lastChild.style.color = ok ? "#ffd84d" : "#a9a3c4";
+        if (ok) {
+            item.style.cssText = `border:2px solid ${tone[0]};background:linear-gradient(90deg, ${tone[0]}55, ${tone[1]}22);box-shadow:0 0 12px ${tone[0]}88`;
+            item.querySelector("img").src =
+                `${data.assets.artwork}/${key}.webp`;
+        } else {
+            item.style.cssText = "border:2px dashed #6b6488;background:#0d0b1c";
+            item.querySelector("img").style.filter =
+                "grayscale(1) brightness(.5)";
+            text.firstChild.style.color = "#a9a3c4";
+        }
         item.addEventListener("click", () =>
             location.assign(`${data.hubUrl}/${key}`),
         );
