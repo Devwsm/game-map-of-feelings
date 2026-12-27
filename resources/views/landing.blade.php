@@ -58,8 +58,76 @@
             style="position:fixed;right:16px;bottom:16px;padding:10px 14px;font:inherit;background:#c4455a;color:#fff;border:2px solid #fff;cursor:pointer">Reset
             progres (uji coba)</button>
     @endunless
+    <style>
+        .world-card {
+            position: relative;
+        }
+
+        .world-card:not(.is-done):not(.is-hub) img {
+            filter: grayscale(.85) brightness(.6);
+        }
+
+        .world-card.is-done {
+            border: 3px solid transparent;
+            background: linear-gradient(#201a44, #201a44) padding-box, conic-gradient(from var(--spin), var(--a), var(--b), var(--c), #fff6b0, var(--a)) border-box;
+            box-shadow: 0 0 26px var(--a);
+            animation: mof-spin 3s linear infinite, mof-float 2.6s ease-in-out infinite alternate;
+        }
+
+        .world-card.is-done img {
+            object-fit: contain;
+            animation: mof-shine 2.4s ease-in-out infinite alternate;
+        }
+
+        .mof-ribbon {
+            position: absolute;
+            top: -12px;
+            right: -10px;
+            z-index: 2;
+            padding: 4px 10px;
+            background: #ffd84d;
+            color: #201634;
+            font-weight: bold;
+            transform: rotate(8deg);
+            box-shadow: 0 3px 0 #7a4a10;
+        }
+
+        @property --spin {
+            syntax: '<angle>';
+            inherits: false;
+            initial-value: 0deg;
+        }
+
+        @keyframes mof-spin {
+            to {
+                --spin: 360deg;
+            }
+        }
+
+        @keyframes mof-float {
+            to {
+                translate: 0 -8px;
+            }
+        }
+
+        @keyframes mof-shine {
+            to {
+                filter: brightness(1.18) drop-shadow(0 0 10px var(--a));
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+
+            .world-card.is-done,
+            .world-card.is-done img {
+                animation: none;
+            }
+        }
+    </style>
+    <script type="application/json" id="song-colors">{!! json_encode(collect(config('songs'))->map(fn ($song) => $song['colors'] ?? []), JSON_HEX_TAG) !!}</script>
     <script>
         (() => {
+            const colors = JSON.parse(document.getElementById('song-colors').textContent);
             let done = [];
             try {
                 done = JSON.parse(localStorage.getItem('mof-progress')) || [];
@@ -68,12 +136,25 @@
             }
             document.querySelectorAll('.world-card').forEach((card) => {
                 const slug = card.getAttribute('href').split('/').pop();
-                if (slug === 'peta-mula') return;
+                if (slug === 'peta-mula') {
+                    card.classList.add('is-hub');
+                    return;
+                }
                 const ok = done.includes(slug),
                     badge = document.createElement('small');
-                badge.textContent = ok ? '✔ Selesai' : '🔒 Belum selesai';
+                badge.textContent = ok ? '♫ Lagu terbuka' : '🔒 Belum selesai';
                 badge.style.cssText = `display:block;margin-top:6px;color:${ok ? '#7dffa8' : '#a9a3c4'}`;
-                if (ok) card.style.borderColor = '#f4c56b';
+                if (ok) {
+                    card.classList.add('is-done');
+                    ['--a', '--b', '--c'].forEach((name, i) => card.style.setProperty(name, colors[slug]?.[i] ??
+                        '#f4c56b'));
+                    const picture = card.querySelector('img');
+                    if (picture) picture.src = `{{ asset('assets/artwork') }}/${slug}.webp`;
+                    card.append(Object.assign(document.createElement('span'), {
+                        className: 'mof-ribbon',
+                        textContent: '★ TERBUKA'
+                    }));
+                }
                 card.append(badge);
             });
             document.getElementById('reset-progress')?.addEventListener('click', () => {

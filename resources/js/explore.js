@@ -175,6 +175,10 @@ const SFX = {
         [3800, 1600, 0.12, 0.06, "noise", 0.1],
     ],
     tap: [[900, 600, 0.05, 0.09, "sine"]],
+    pop: [
+        [1800, 300, 0.25, 0.09, "noise"],
+        [900, 1800, 0.18, 0.04, "sine", 0.08],
+    ],
     pickup: [
         [660, 660, 0.09, 0.12, "square"],
         [880, 880, 0.09, 0.12, "square", 0.08],
@@ -710,7 +714,145 @@ const night = DAY[0] === "Malam";
 const cleared = slug ? done.includes(slug) : complete;
 let dust = [],
     nextAmbient = 2;
+// ---- perayaan untuk lagu yang sudah selesai ----
+const covers = {};
+const cover = (key) =>
+    (covers[key] ??= Object.assign(new Image(), {
+        src: `${data.assets.artwork}/${key}.webp`,
+    }));
+let trophies = [],
+    nextFirework = 1;
+function pedestals() {
+    trophies.forEach(({ x, y, key }) => {
+        const tone = colorsOf(key),
+            px = x * T + 8,
+            py = y * T + 12;
+        // cahaya menjulang dan lingkaran berputar di lantai
+        const beam = ctx.createLinearGradient(0, py - 190, 0, py);
+        beam.addColorStop(0, `rgb(${rgb(tone[0])} / 0)`);
+        beam.addColorStop(1, `rgb(${rgb(tone[0])} / .55)`);
+        ctx.fillStyle = beam;
+        ctx.fillRect(
+            px - 24 - Math.sin(time * 3) * 3,
+            py - 190,
+            48 + Math.sin(time * 3) * 6,
+            190,
+        );
+        for (let ring = 0; ring < 3; ring++)
+            for (let i = 0; i < 16; i++) {
+                const a = i * 0.393 + time * (ring % 2 ? -1 : 1);
+                paint(
+                    ctx,
+                    tone[ring],
+                    px + Math.cos(a) * (28 + ring * 9) - 2,
+                    py + Math.sin(a) * (11 + ring * 4) - 2,
+                    4,
+                    4,
+                );
+            }
+    });
+}
+function monuments() {
+    trophies.forEach(({ x, y, key, small }) => {
+        const tone = colorsOf(key),
+            px = x * T + 8,
+            size = small ? 34 : 46,
+            top = y * T - (small ? 104 : 118) + Math.sin(time * 2 + x) * 4;
+        const art = cover(key);
+        ctx.save();
+        ctx.shadowColor = tone[0];
+        ctx.shadowBlur = 14 + Math.sin(time * 4) * 6;
+        paint(ctx, "#ffd84d", px - size / 2 - 3, top - 3, size + 6, size + 6);
+        ctx.restore();
+        if (art.complete && art.naturalWidth)
+            ctx.drawImage(art, px - size / 2, top, size, size);
+        // mahkota dan nada yang mengorbit
+        paint(ctx, "#ffd84d", px - 10, top - 9, 20, 5);
+        [-10, -2, 6].forEach((dx, i) =>
+            paint(ctx, "#ffd84d", px + dx, top - (i === 1 ? 17 : 14), 4, 8),
+        );
+        const glint = (time * 40) % (size * 3);
+        if (glint < size - 3)
+            paint(
+                ctx,
+                "rgb(255 255 255 / .55)",
+                px - size / 2 + glint,
+                top,
+                3,
+                size,
+            );
+        ctx.font = "12px monospace";
+        ctx.textAlign = "center";
+        for (let i = 0; i < 4; i++) {
+            const a = time * 1.6 + i * 1.57;
+            ctx.fillStyle = tone[i % 3];
+            ctx.fillText(
+                i % 2 ? "♪" : "♫",
+                px + Math.cos(a) * (size * 0.95),
+                top + size / 2 + Math.sin(a) * 18,
+            );
+        }
+    });
+}
+function fireworks() {
+    if (time < nextFirework || !trophies.length) return;
+    nextFirework = time + (slug ? 1.3 : 0.9);
+    const { key } = trophies[Math.floor(Math.random() * trophies.length)];
+    const x = cam[0] + 40 + Math.random() * (view.width - 80),
+        y = cam[1] + 30 + Math.random() * view.height * 0.4;
+    colorsOf(key).forEach((color, ring) => {
+        for (let i = 0; i < 18; i++) {
+            const a = i * 0.349 + ring * 0.2,
+                v = 35 + ring * 28;
+            drops.push({
+                x,
+                y,
+                vx: Math.cos(a) * v,
+                vy: Math.sin(a) * v - 45,
+                life: 0.8 + ring * 0.15,
+                color,
+            });
+        }
+    });
+    sfx("pop", 0.5);
+}
+function aurora() {
+    if (!slug || !cleared) return;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    colorsOf(slug).forEach((color, band) => {
+        ctx.fillStyle = `rgb(${rgb(color)} / .24)`;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        for (let x = 0; x <= view.width + 16; x += 16)
+            ctx.lineTo(
+                x,
+                34 +
+                    band * 22 +
+                    Math.sin(x * 0.025 + time * 1.3 + band * 2) * 18,
+            );
+        ctx.lineTo(view.width, 0);
+        ctx.fill();
+    });
+    ctx.restore();
+    ctx.font = "bold 10px monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffd84d";
+    ctx.strokeStyle = "#201634";
+    ctx.lineWidth = 3;
+    const text = "★ LAGU TERBUKA ★";
+    ctx.strokeText(text, view.width / 2, 34);
+    ctx.fillText(text, view.width / 2, 34);
+}
 function ambient(dt) {
+    fireworks();
+    if (cleared && player.walk && Math.random() < dt * 14)
+        splash(
+            player.x,
+            player.y - 4,
+            1,
+            colorsOf(slug ?? "ytta")[Math.floor(Math.random() * 3)],
+        );
     if (player.walk && !jump && Math.random() < dt * 9)
         dust.push({
             x: player.x + Math.random() * 8 - 4,
@@ -1223,6 +1365,7 @@ const worlds = {
                 );
             },
             next: todo && [todo.x, todo.y],
+            doors: Object.fromEntries(gates.map((g) => [g.key, g])),
             update() {
                 const hit = gates.find((g) => near(g.x, g.y));
                 if (hit) travel(`${data.hubUrl}/${hit.key}`, colorsOf(hit.key));
@@ -1977,6 +2120,18 @@ const ENDS = {
 };
 if (!slug) papers = [{ thing: add(paper, 22, 26, false) }];
 if (ENDS[slug]) story(...ENDS[slug]);
+if (!slug)
+    trophies = [...portals, ...Object.keys(data.bonus)]
+        .filter((key) => done.includes(key) && level.doors?.[key])
+        .map((key) => ({ ...level.doors[key], key, small: true }));
+else if (cleared)
+    trophies = [
+        {
+            x: Math.floor(spawn.x / T),
+            y: Math.floor(spawn.y / T) - 1,
+            key: slug,
+        },
+    ];
 if (cleared)
     scatter(
         90,
@@ -2110,6 +2265,7 @@ function render() {
         }
     }
     level.floor?.(ctx);
+    pedestals();
     [...things, { y: player.y + 5, hero: true }]
         .sort((a, b) => a.y - b.y)
         .forEach((t) => {
@@ -2251,7 +2407,7 @@ function render() {
                 ctx.fillText(t.name, t.x, t.y - 50);
             }
         });
-    drops.forEach((d) => paint(ctx, d.color, d.x, d.y, 2, 2));
+    drops.forEach((d) => paint(ctx, d.color, d.x, d.y, 3, 3));
     dust.forEach((d) =>
         paint(
             ctx,
@@ -2277,6 +2433,7 @@ function render() {
     arrow();
     if (level.tint) paint(ctx, level.tint, cx, cy, view.width, view.height);
     paint(ctx, DAY[1], cx, cy, view.width, view.height);
+    monuments();
     ctx.globalCompositeOperation = "lighter";
     glows.forEach(({ x: gx, y: gy, r, color, fly }) => {
         const x = gx + (fly ? Math.sin(time + fly) * 14 : 0),
@@ -2292,6 +2449,7 @@ function render() {
     });
     ctx.restore();
     flyers();
+    aurora();
     if (level.petals)
         for (let i = 0; i < 45; i++)
             paint(
