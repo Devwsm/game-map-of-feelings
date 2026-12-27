@@ -550,7 +550,7 @@ const GUIDE = {
     "tak-peka":
         "Cari 4 kenangan di ujung-ujung labirin, termasuk jalan buntu. Lalu ke pusat.",
     "tak-mendua":
-        "Ikuti jembatan berkelok ke utara. Lawan dorongan angin dan abaikan jalan bercabang.",
+        "Ikuti jembatan berkelok ke utara. Ikuti mozaik hati, lawan angin sesuai arah bendera, dan abaikan jalan bercabang.",
     "hilang-warasnya":
         "Ambil kenangan di 4 pulau cabang. Lompati celah dengan Space atau AKSI. Inti ada di utara.",
     "pesan-rindu":
@@ -2120,13 +2120,13 @@ const worlds = {
     },
     "tak-mendua"() {
         grid(41, 90, "v");
-        const lane = (y) => 20 + Math.round(Math.sin((y - 8) * 0.17) * 8);
-        for (let y = 4; y < 86; y++) area(lane(y) - 3, y, 8, 1, "r");
+        const lane = (y) => 20 + Math.round(Math.sin((y - 8) * 0.12) * 6);
+        for (let y = 4; y < 86; y++) area(lane(y) - 4, y, 10, 1, "r");
         for (let y = 14; y < 78; y += 4)
-            area(lane(y) + [-3, 2, -1, 1][(y >> 2) % 4], y, 3, 2, "v");
+            area(lane(y) + ((y >> 2) % 2 ? -4 : 4), y, 2, 2, "v");
         [70, 52, 34, 20].forEach((y, i) => {
             const side = i % 2 ? -1 : 1;
-            area(side > 0 ? lane(y) : lane(y) - 9, y, 10, 2, "r");
+            area(side > 0 ? lane(y) : lane(y) - 11, y, 12, 2, "r");
             add(
                 pix(
                     [
@@ -2139,14 +2139,14 @@ const worlds = {
                     ],
                     { c: "#ff7d9c", w: "#fff" },
                 ),
-                lane(y) + side * 8,
+                lane(y) + side * 10,
                 y,
                 false,
             ).name = "Hati lain?";
         });
         for (let y = 10; y < 84; y += 7) {
-            lantern(lane(y) - 3, y);
-            add(rock, lane(y + 2) + [3, -2, 1, -1][y % 4], y + 2);
+            lantern(lane(y) - 4, y);
+            add(rock, lane(y + 3) + 5, y + 3, false);
         }
         start(lane(83), 83);
         progress(0, 1);
@@ -2164,6 +2164,91 @@ const worlds = {
                 shaky = 0;
             },
             floor(g) {
+                const blow = Math.sign(wind) || 1,
+                    from = Math.max(5, Math.floor(cam[1] / T)),
+                    to = Math.min(85, from + Math.ceil(view.height / T) + 2);
+                for (let y = from; y < to; y++) {
+                    const mid = lane(y) * T + 8,
+                        py = y * T;
+                    // pagar tali di kedua tepi, dengan bendera yang menunjukkan arah angin
+                    [
+                        [-4, 0],
+                        [5, 1],
+                    ].forEach(([edge, side]) => {
+                        const x = (lane(y) + edge) * T + (side ? 13 : 1),
+                            next = (lane(y + 1) + edge) * T + (side ? 13 : 1);
+                        g.strokeStyle = "#c9a26a";
+                        g.lineWidth = 1;
+                        g.beginPath();
+                        g.moveTo(x, py - 6);
+                        g.quadraticCurveTo(
+                            (x + next) / 2 + wind * 5,
+                            py + 5,
+                            next,
+                            py + 10,
+                        );
+                        g.stroke();
+                        if (y % 3 === 0) {
+                            paint(g, "#4a2f2a", x - 1, py - 9, 3, 16);
+                            paint(g, "#ffd84d", x - 1, py - 11, 3, 2);
+                        }
+                        if (y % 9 === 0)
+                            for (let k = 0; k < 8; k++)
+                                paint(
+                                    g,
+                                    colorsOf(slug)[side],
+                                    x + blow * (2 + k * 2),
+                                    py - 9 + Math.sin(time * 9 + k * 0.8) * 2,
+                                    2,
+                                    7 - k / 2,
+                                );
+                    });
+                    // mozaik hati sebagai penanda jalur utama, retakan, dan lumut
+                    if (y % 4 === 0) {
+                        const glowing =
+                            (Math.floor(time * 5) + y / 4) % 5 === 0
+                                ? "#fff0f4"
+                                : "#ff7d9c";
+                        [
+                            [-4, 0, 3, 3],
+                            [1, 0, 3, 3],
+                            [-4, 2, 8, 2],
+                            [-2, 4, 4, 2],
+                            [-1, 6, 2, 1],
+                        ].forEach(([dx, dy, a, b]) =>
+                            paint(g, glowing, mid + dx, py + 4 + dy, a, b),
+                        );
+                    }
+                    if (y % 5 === 2) {
+                        paint(g, "#4a4458", mid - 30, py + 3, 9, 1);
+                        paint(g, "#4a4458", mid - 23, py + 4, 1, 6);
+                        paint(g, "#6f9a5a", mid + 34, py + 9, 7, 3);
+                        paint(g, "#8fba6a", mid + 36, py + 8, 3, 2);
+                    }
+                }
+                // kelopak terbang dan penunjuk angin
+                for (let i = 0; i < 26; i++)
+                    paint(
+                        g,
+                        i % 2 ? "#ff9fbb" : "#fff0f4",
+                        cam[0] +
+                            ((((i * 83 + time * 90 * wind) % view.width) +
+                                view.width) %
+                                view.width),
+                        cam[1] + ((i * 61 + time * 14) % view.height),
+                        3,
+                        2,
+                    );
+                g.font = "bold 9px monospace";
+                g.textAlign = "center";
+                g.fillStyle = "#fff0b0";
+                g.fillText(
+                    Math.abs(wind) < 0.25
+                        ? "ANGIN TENANG"
+                        : `ANGIN ${(wind > 0 ? "▶" : "◀").repeat(Math.ceil(Math.abs(wind) * 3))}`,
+                    player.x,
+                    player.y - 52,
+                );
                 for (let i = 0; i < 30; i++)
                     paint(
                         g,
@@ -2181,14 +2266,13 @@ const worlds = {
             },
             update(dt) {
                 wind = Math.sin(time * 0.7);
-                if (!finished && player.y < 80 * T)
-                    player.x += (wind + Math.sin(time * 2.3) * 0.5) * 36 * dt;
+                if (!finished && player.y < 80 * T) player.x += wind * 20 * dt;
                 // Cabang di luar jembatan utama runtuh kalau diinjak.
                 const px = Math.floor(player.x / T),
                     py = Math.floor(player.y / T);
                 if (
                     under() === "r" &&
-                    (px < lane(py) - 4 || px > lane(py) + 5)
+                    (px < lane(py) - 5 || px > lane(py) + 6)
                 ) {
                     if (!shaky) {
                         say("Jalan itu rapuh! Kembali ke jembatan utama.");
