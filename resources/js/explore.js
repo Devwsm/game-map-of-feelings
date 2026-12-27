@@ -266,6 +266,72 @@ function drown(text, kind = "splash") {
     } else sfx("fall");
     say(text);
 }
+function mosaic(colors, extra) {
+    return make(W * T, H * T, (g) => {
+        const on = (x, y) =>
+            "pb".includes(
+                map[Math.floor(y / T)]?.[Math.floor(x / T)]?.slice(-1) ?? "-",
+            );
+        const dot = (x, y, color, a = 3, b = 3) => {
+            if (on(x, y) && on(x + a, y + b)) paint(g, color, x, y, a, b);
+        };
+        for (let y = 0; y < H; y++)
+            for (let x = 0; x < W; x++) {
+                if (!on(x * T, y * T)) continue;
+                const wood = map[y][x].endsWith("b");
+                if (wood)
+                    paint(
+                        g,
+                        [
+                            "rgb(255 220 160 / .22)",
+                            "rgb(60 20 10 / .2)",
+                            "rgb(255 255 255 / .06)",
+                        ][(x * 5 + Math.floor((y + x * 3) / 3)) % 3],
+                        x * T,
+                        y * T,
+                        T - 1,
+                        T,
+                    );
+                for (let i = 0; i < 2; i++)
+                    dot(
+                        x * T + rnd(12),
+                        y * T + rnd(12),
+                        ["rgb(255 255 255 / .3)", "rgb(90 50 40 / .2)"][i],
+                        2 + rnd(4),
+                        2 + rnd(3),
+                    );
+            }
+        // pusaran, cincin, dan gelombang berwarna
+        for (let n = 0; n < (W * H) / 45; n++) {
+            const x = rnd(W * T),
+                y = rnd(H * T),
+                color = colors[n % colors.length] + "b0",
+                size = 10 + rnd(22),
+                shape = n % 4;
+            for (let i = 0; i < 40; i++) {
+                if (shape === 0)
+                    dot(
+                        x + (Math.cos(i * 0.45) * i * size) / 40,
+                        y + (Math.sin(i * 0.45) * i * size) / 55,
+                        color,
+                    );
+                else if (shape === 1)
+                    dot(
+                        x + Math.cos(i * 0.157) * size,
+                        y + Math.sin(i * 0.157) * size * 0.55,
+                        color,
+                        2,
+                        2,
+                    );
+                else if (shape === 2)
+                    dot(x + i * 2.4 - 48, y + Math.sin(i * 0.5) * 7, color);
+                else if (i < 7)
+                    dot(x + (i % 3) * 6 - i, y + i * 3, color, 9 - i, 3);
+            }
+        }
+        extra?.(g, dot);
+    });
+}
 // Benda berdiri digambar sekali, lalu diurutkan menurut posisi y bersama karakter. "#" menandai penghalang.
 function add(img, x, y, solid = true) {
     const thing = { img, x: x * T + 8, y: y * T + 14 };
@@ -559,7 +625,7 @@ const GUIDE = {
     "sedih-harus-kau-buang":
         "Daki ke utara: di tiap tebing tekan Space atau AKSI untuk memanjat. Di puncak, ke timur lalu meluncur turun sambil menghindari batu.",
     fatamorgana:
-        "Titik kuning menunjuk kristal. Datangi 3 kristal, lalu oasis asli di tenggara. Oasis lain palsu.",
+        "Cari pilar cahaya kristal. Datangi 3 kristal, lalu oasis asli di tenggara. Oasis lain palsu.",
     "sorak-sepi":
         "Ikuti jalan dalam gelap saat mata terbuka. Tekan AKSI untuk membukanya lagi. Mikrofon di utara.",
 };
@@ -1325,7 +1391,10 @@ function updateHud() {
     $("quest-progress-bar").style.width = `${(n / of) * 100}%`;
 }
 let trail = [],
-    trailAt = -1;
+    trailAt = -1,
+    lastState = "",
+    lastProgress = 0,
+    mistK = 1;
 function route([tx, ty]) {
     const begin = [Math.floor(player.x / T), Math.floor(player.y / T)];
     const from = new Map([[begin.join(), null]]),
@@ -1358,11 +1427,13 @@ function route([tx, ty]) {
     return path.length ? path : [[tx, ty]];
 }
 function arrow() {
-    const target = slug
-        ? read > 0
-            ? nextTarget()
-            : null
-        : fragments > 0 && level.next;
+    const state = `${read}-${count}-${finished}`;
+    if (state !== lastState) {
+        lastState = state;
+        lastProgress = time;
+    }
+    if (time - lastProgress < 30) return;
+    const target = slug ? nextTarget() : level.next;
     if (!target) return;
     if (time - trailAt > 0.4 || time < trailAt) {
         trail = route(target);
@@ -1420,8 +1491,21 @@ function readNotes() {
 const worlds = {
     festival() {
         grid(56, 42, "p");
-        area(0, 33, 56, 9, "w");
-        area(24, 31, 9, 8, "b");
+        for (let x = 0; x < W; x++) {
+            const edge =
+                33 +
+                Math.round(Math.sin(x * 0.33) * 1.6 + Math.sin(x * 0.12) * 1.4);
+            area(x, edge, 1, H - edge, "w");
+        }
+        for (let y = 29; y < 41; y++) {
+            const w = 4 + Math.round(Math.abs(Math.sin(y * 0.8)) * 2);
+            area(28 - w, y, w * 2 + 1, 1, "b");
+        }
+        round(14, 37, 3, "b");
+        area(14, 30, 2, 8, "b");
+        area(15, 37, 9, 2, "b");
+        round(48, 36, 2.6, "b");
+        area(47, 29, 2, 8, "b");
         [
             [0, 0, 56, 3],
             [0, 3, 3, 27],
@@ -1507,6 +1591,33 @@ const worlds = {
             11,
         );
         add(shipArt, 40, 41, false);
+        const ground_ = mosaic(
+            portals.map((key) => colorsOf(key)[0]),
+            (g, dot) => {
+                // pita warna berkelok dari dermaga ke tiap artwork
+                stands.forEach((a, i) => {
+                    for (let k = 0; k <= 1; k += 0.012) {
+                        const x =
+                                (28 + (a.x - 28) * k) * T +
+                                8 +
+                                Math.sin(k * 11 + i) * 18,
+                            y = (31 + (a.y + 1 - 31) * k) * T + 8;
+                        dot(x, y, colorsOf(a.key)[0], 5, 4);
+                        dot(x + 7, y + 3, colorsOf(a.key)[1], 3, 3);
+                    }
+                });
+            },
+        );
+        [
+            [3, 12],
+            [52, 12],
+            [3, 24],
+            [52, 24],
+            [20, 19],
+            [36, 19],
+        ].forEach(([x, y], i) =>
+            add(swaying(tree(trees[i % 2 ? "sakura" : "autumn"])), x, y),
+        );
         start(28, 30);
         progress(fragments, portals.length);
         const people = Array.from({ length: 16 }, (_, i) => ({
@@ -1544,6 +1655,7 @@ const worlds = {
                 if (a) artPopup(a.key);
             },
             floor(g) {
+                g.drawImage(ground_, 0, 0);
                 // bianglala
                 const ox = 46 * T,
                     oy = 10 * T;
@@ -1908,16 +2020,47 @@ const worlds = {
             1.2,
             "p",
         );
-        area(cx - 1, 55, 3, 11, "b");
-        [55, 60].forEach((y) => {
-            lantern(cx - 1, y);
-            lantern(cx + 1, y);
-        });
+        for (let y = 53; y < 67; y++) {
+            const w = 3 + Math.round(Math.abs(Math.sin(y * 0.9)) * 1.4);
+            area(cx - w, y, w * 2 + 1, 1, "b");
+        }
+        round(cx - 8, 61, 2.6, "b");
+        round(cx + 8, 57, 2.6, "b");
+        area(cx - 6, 60, 3, 2, "b");
+        area(cx + 4, 56, 3, 2, "b");
         if (complete) {
             add(shipArt, cx, 70, false);
             glow(cx, 68, 6, "255 230 150");
             label_("KAPAL PESIAR", cx, 63);
         }
+        // koridor menuju kapal dikosongkan, hiasan hanya di tepi
+        things.forEach((t) => {
+            const x = t.x / T,
+                y = t.y / T;
+            if (
+                y > 45 &&
+                Math.abs(x - cx - 0.5) < 7 &&
+                (t.img.sway ||
+                    [crate, stump, rock, shroom, bush].includes(t.img))
+            )
+                t.hidden = true;
+        });
+        boxes = boxes.filter(
+            ([a, b, c, d]) =>
+                !(
+                    (a + c) / 2 > (cx - 4) * T &&
+                    (a + c) / 2 < (cx + 5) * T &&
+                    d > 45 * T
+                ),
+        );
+        [54, 58, 62, 66].forEach((y) => {
+            lantern(cx - 5, y);
+            lantern(cx + 5, y);
+        });
+        add(crate, cx - 9, 61, false);
+        add(stump, cx + 9, 57, false);
+        add(crate, cx + 8, 56, false);
+        const ground_ = mosaic([...portals.map((key) => colorsOf(key)[0])]);
         start(cx, cy + 3);
         progress(fragments, portals.length);
 
@@ -1935,6 +2078,7 @@ const worlds = {
             next: todo ? [todo.x, todo.y] : complete ? [cx, 64] : null,
             doors: Object.fromEntries(gates.map((g) => [g.key, g])),
             floor(g) {
+                g.drawImage(ground_, 0, 0);
                 g.drawImage(deco, 0, 0);
                 if (complete)
                     for (let i = 0; i < 2; i++) {
@@ -2669,6 +2813,79 @@ const worlds = {
         forest(30, "autumn");
         scatter(120, () => bush, ".", false);
         scatter(20, () => shroom, ".", false);
+        brush(
+            [
+                [12, 20],
+                [20, 15],
+                [14, 8],
+                [26, 6],
+                [36, 11],
+                [32, 19],
+            ],
+            1.1,
+            "p",
+        );
+        brush(
+            [
+                [20, 15],
+                [30, 13],
+                [36, 11],
+            ],
+            0.9,
+            "p",
+        );
+        round(7, 8, 2.6, "w");
+        round(22, 10, 2.2, "w");
+        const mill = make(56, 72, () => {}),
+            turn = () => {
+                const g = mill.getContext("2d");
+                g.clearRect(0, 0, 56, 72);
+                for (let y = 26; y < 72; y++)
+                    paint(
+                        g,
+                        y % 12 < 6 ? "#f0e8da" : "#d8c8b0",
+                        28 - 8 - (y - 26) / 8,
+                        y,
+                        16 + (y - 26) / 4,
+                        1,
+                    );
+                paint(g, "#c4555a", 18, 18, 20, 10);
+                paint(g, "#5a3626", 24, 58, 9, 14);
+                for (let k = 0; k < 4; k++) {
+                    const a = time * 1.5 + k * 1.57;
+                    for (let r = 4; r < 26; r += 2)
+                        paint(
+                            g,
+                            r % 8 < 4 ? "#8a5a36" : "#fff1c9",
+                            26 + Math.cos(a) * r,
+                            22 + Math.sin(a) * r,
+                            5,
+                            5,
+                        );
+                }
+            };
+        mill.box = [[0, 20, 8]];
+        [
+            [10, 16],
+            [36, 7],
+            [26, 18],
+        ].forEach(([x, y]) => add(mill, x, y));
+        [
+            [16, 6],
+            [30, 8],
+            [24, 14],
+            [38, 17],
+            [6, 18],
+        ].forEach(([x, y], i) => {
+            add(swaying(tree(trees[i % 2 ? "sakura" : "autumn"])), x, y);
+            glow(x, y - 2, 2, "255 230 160");
+        });
+        const meadow = mosaic(["#ff8fb0", "#ffd84d", "#9be7ff", "#b58cff"]);
+        const blooms = Array.from({ length: 420 }, () => [
+            (4 + rnd(36)) * T,
+            (4 + rnd(17)) * T,
+            Math.floor(rnd(4)),
+        ]);
         start(lane(76), 76);
         progress(0, 1);
         onAct = () => {
@@ -2684,6 +2901,66 @@ const worlds = {
             petals: "#f7a8c4",
             get fog() {
                 return !high();
+            },
+            floor(g) {
+                turn();
+                g.drawImage(meadow, 0, 0);
+                blooms.forEach(([x, y, c]) => {
+                    if (map[Math.floor(y / T)][Math.floor(x / T)] !== ".")
+                        return;
+                    const bob = Math.sin(time * 2 + x) * 1.5;
+                    paint(g, "#2f7a45", x + 1, y, 1, 5);
+                    paint(
+                        g,
+                        ["#ff8fb0", "#ffd84d", "#fff", "#b58cff"][c],
+                        x - 1 + bob,
+                        y - 2,
+                        5,
+                        4,
+                    );
+                });
+                // pelangi dan layang-layang
+                [
+                    "#ff6f7d",
+                    "#ffb04a",
+                    "#ffe36b",
+                    "#7de08a",
+                    "#6bc2ff",
+                    "#b58cff",
+                ].forEach((color, i) => {
+                    g.strokeStyle = color + "88";
+                    g.lineWidth = 4;
+                    g.beginPath();
+                    g.arc(22 * T, 17 * T, 230 - i * 5, 3.6, 5.8);
+                    g.stroke();
+                });
+                [
+                    [8, 6],
+                    [18, 12],
+                    [33, 5],
+                    [28, 16],
+                ].forEach(([x, y], i) => {
+                    const kx = x * T + Math.sin(time + i) * 22,
+                        ky = y * T - 34 + Math.cos(time * 1.4 + i) * 9;
+                    g.fillStyle = ["#ff6f7d", "#ffd84d", "#6bc2ff", "#b58cff"][
+                        i
+                    ];
+                    g.beginPath();
+                    g.moveTo(kx, ky - 11);
+                    g.lineTo(kx + 8, ky);
+                    g.lineTo(kx, ky + 13);
+                    g.lineTo(kx - 8, ky);
+                    g.fill();
+                    for (let t = 0; t < 7; t++)
+                        paint(
+                            g,
+                            "#fff",
+                            kx + Math.sin(time * 5 + t) * 3,
+                            ky + 13 + t * 5,
+                            2,
+                            2,
+                        );
+                });
             },
             target: () =>
                 under() === "i"
@@ -2811,17 +3088,16 @@ const worlds = {
             target: () => (goal ? [40, 34] : route[count]),
             floor(g) {
                 if (count >= 3 || goal) return;
-                const [x, y] = route[count],
-                    a = Math.atan2(y * T - player.y, x * T - player.x);
-                for (let i = 1; i < 6; i++)
-                    paint(
-                        g,
-                        "#fff6a0",
-                        player.x + Math.cos(a) * i * 9,
-                        player.y + Math.sin(a) * i * 9,
-                        3,
-                        3,
-                    );
+                // pilar cahaya di atas kristal, bukan penunjuk arah
+                const [x, y] = route[count];
+                paint(
+                    g,
+                    `rgb(255 246 160 / ${0.3 + Math.sin(time * 4) * 0.12})`,
+                    x * T + 3,
+                    y * T - 90,
+                    10,
+                    100,
+                );
             },
             update() {
                 mirages.forEach((m) => {
@@ -3384,9 +3660,35 @@ function render() {
             }
         }
     }
-    const radius = level.dark?.() ?? (level.fog ? 70 : 0);
+    const misty = "fog" in level;
+    if (misty)
+        mistK = level.fog
+            ? Math.min(1, mistK + 0.015)
+            : Math.max(0, mistK - 0.005);
+    const radius =
+        level.dark?.() ??
+        (misty && mistK > 0 ? 70 + (1 - mistK) ** 2 * 520 : 0);
+    if (misty && mistK > 0)
+        for (let i = 0; i < 14; i++) {
+            ctx.fillStyle = `rgb(225 235 240 / ${0.16 * mistK})`;
+            ctx.beginPath();
+            ctx.ellipse(
+                ((i * 137 +
+                    time * (8 + (i % 4) * 5) +
+                    (1 - mistK) * 400 * (i % 2 ? 1 : -1)) %
+                    (view.width + 200)) -
+                    100,
+                (i * 71) % view.height,
+                80,
+                20,
+                0,
+                0,
+                6.3,
+            );
+            ctx.fill();
+        }
     if (radius) {
-        const color = level.fog ? "150 165 170" : "4 5 14";
+        const color = misty ? "150 165 170" : "4 5 14";
         const shade = ctx.createRadialGradient(
             player.x - cx,
             player.y - cy - 16,
@@ -3396,7 +3698,7 @@ function render() {
             radius * 1.4,
         );
         shade.addColorStop(0, `rgb(${color} / 0)`);
-        shade.addColorStop(1, `rgb(${color} / .96)`);
+        shade.addColorStop(1, `rgb(${color} / ${misty ? 0.96 * mistK : 0.96})`);
         ctx.fillStyle = shade;
         ctx.fillRect(0, 0, view.width, view.height);
     }
