@@ -540,7 +540,7 @@ const paper = pix(
     { k: "#5a3a26", p: "#fff1c9", l: "#b5793f" },
 );
 const GUIDE = {
-    hub: "Masuk portal mana saja, kumpulkan 9 Fragmen Rasa.",
+    hub: "Ikuti jalan berwarna ke portal, kumpulkan 9 Fragmen Rasa. Cari 6 spot foto di pinggir pulau. Mercusuar terbuka setelah semuanya terkumpul.",
     "aku-harus-pergi":
         "Jalan ke utara lewat papan yang utuh. Hindari lubang. Papan di belakangmu runtuh.",
     "tak-peka":
@@ -1065,6 +1065,63 @@ async function card(tall) {
     line("game.mapoffeelings.com", tall ? 1660 : 700, 40);
     return c;
 }
+// Foto polaroid dari tampilan saat ini.
+function photo(name) {
+    render();
+    const k = 3,
+        shot = make(view.width * k + 60, view.height * k + 190, (g) => {
+            g.imageSmoothingEnabled = false;
+            paint(
+                g,
+                "#fff8e8",
+                0,
+                0,
+                view.width * k + 60,
+                view.height * k + 190,
+            );
+            g.drawImage(view, 30, 30, view.width * k, view.height * k);
+            g.fillStyle = "#2a1c3c";
+            g.textAlign = "center";
+            g.font = "bold 44px 'Pixelify Sans', monospace";
+            g.fillText(name, (view.width * k) / 2 + 30, view.height * k + 100);
+            g.font = "26px 'Pixelify Sans', monospace";
+            g.fillText(
+                "Map of Feelings · game.mapoffeelings.com",
+                (view.width * k) / 2 + 30,
+                view.height * k + 150,
+            );
+        });
+    const { box, close } = modal(`Foto di ${name}`);
+    const img = Object.assign(new Image(), {
+        src: shot.toDataURL(),
+        alt: name,
+    });
+    img.style.cssText =
+        "display:block;margin:auto;max-width:100%;max-height:55vh";
+    let file = null;
+    shot.toBlob((blob) => {
+        file = new File([blob], "foto-map-of-feelings.png", {
+            type: "image/png",
+        });
+    });
+    const save = () =>
+        file &&
+        Object.assign(document.createElement("a"), {
+            href: URL.createObjectURL(file),
+            download: file.name,
+        }).click();
+    box.append(
+        img,
+        button("Bagikan", "margin:4px", () =>
+            file && navigator.canShare?.({ files: [file] })
+                ? navigator.share({ files: [file] }).catch(() => {})
+                : save(),
+        ),
+        button("Unduh", "margin:4px", save),
+        button("Tutup", "margin:4px", close),
+    );
+    sfx("pickup");
+}
 function achievement() {
     const { box, close } = modal("Pencapaian terbuka!");
     const preview = document.createElement("img");
@@ -1111,15 +1168,22 @@ function achievement() {
     sfx("win");
     draw(innerHeight > innerWidth);
 }
-const atBoard = () => !slug && near(29, 24, 3);
+const label_ = (text, x, y) =>
+    things.push({
+        img: make(1, 1, () => {}),
+        x: x * T + 8,
+        y: y * T + 26,
+        name: text,
+    });
+const atBoard = () => !slug && near(40, 38, 2.5);
 view.addEventListener("click", (e) => {
     const k = innerWidth / view.width;
     if (
         !slug &&
         !paused &&
         Math.hypot(
-            e.clientX / k + cam[0] - (29 * T + 8),
-            e.clientY / k + cam[1] - (23 * T - 6),
+            e.clientX / k + cam[0] - (40 * T + 8),
+            e.clientY / k + cam[1] - (37 * T - 6),
         ) < 36
     )
         missionBoard();
@@ -1247,99 +1311,280 @@ function readNotes() {
 
 const worlds = {
     hub() {
-        grid(50, 44, "w");
-        round(25, 22, 22, ".");
-        round(25, 23, 9, "p");
-        brush(
-            [
-                [25, 5],
-                [25, 40],
-            ],
-            1.6,
-            "p",
-        );
-        brush(
-            [
-                [5, 22],
-                [45, 22],
-            ],
-            1.6,
-            "p",
-        );
+        grid(96, 66, "w");
+        const cx = 34,
+            cy = 33;
+        round(cx, cy, 30, ".");
+        round(cx, cy + 2, 10, "p");
+        for (let y = 0; y < H; y++)
+            for (let x = 68; x < W; x++) map[y][x] = "#";
         const list = complete
             ? [...portals, ...Object.keys(data.bonus)]
             : portals;
+        const deco = make(W * T, H * T, () => {}),
+            d = deco.getContext("2d");
         const gates = list.map((key, i) => {
             const a = (i / list.length) * 6.283 + 0.35,
-                x = Math.round(25 + Math.sin(a) * 17),
-                y = Math.round(22 + Math.cos(a) * 13);
-            brush(
-                [
-                    [25, 23],
-                    [x, y + 1],
-                ],
-                1.1,
-                "p",
-            );
-            area(x - 2, y - 1, 5, 3, "p");
-            const door = add(gate(colorsOf(key)), x, y, false);
-            door.name = `${done.includes(key) ? "✔ " : ""}${all[key].title}`;
-            door.spark = colorsOf(key);
-            glows.push({
-                x: x * T + 8,
-                y: y * T,
-                r: 40,
-                color: rgb(colorsOf(key)[0]),
+                x = Math.round(cx + Math.sin(a) * 21),
+                y = Math.round(cy + Math.cos(a) * 18),
+                tone = colorsOf(key);
+            const bend = i % 2 ? 4 : -4,
+                mid = [
+                    Math.round((cx + x) / 2 + Math.cos(a) * bend),
+                    Math.round((cy + y) / 2 - Math.sin(a) * bend),
+                ];
+            const points = [[cx, cy + 2], mid, [x, y + 2]];
+            brush(points, 1.4, "p");
+            round(x, y + 1, 3.6, "p");
+            // mozaik, bunga, dan kristal di sepanjang jalan sesuai warna artwork
+            points.slice(1).forEach(([x2, y2], part) => {
+                const [x1, y1] = points[part];
+                for (let k = 0.25; k < 1; k += 0.08) {
+                    const px = (x1 + (x2 - x1) * k) * T + 8,
+                        py = (y1 + (y2 - y1) * k) * T + 8,
+                        color = tone[Math.floor(rnd(3))];
+                    paint(d, color, px + rnd(30) - 15, py + rnd(30) - 15, 5, 4);
+                    const side = rnd() < 0.5 ? -1 : 1,
+                        fx = px + side * (26 + rnd(10)),
+                        fy = py + rnd(20) - 10;
+                    paint(d, "#2f6b3a", fx + 1, fy + 3, 1, 5);
+                    paint(d, color, fx - 1, fy, 5, 4);
+                    paint(d, "#fff", fx + 1, fy + 1, 1, 1);
+                }
             });
-            if (done.includes(key)) {
-                glow(x, y, 4);
-                add(
-                    pix(
-                        [
-                            ".kkkkk.",
-                            "kyyyyyk",
-                            "kyyyygk",
-                            "kgyygyk",
-                            "kyggyyk",
-                            "kyygyyk",
-                            ".kkkkk.",
-                        ],
-                        { k: "#3a2038", y: "#ffd84d", g: "#1d7a46" },
-                        2,
-                    ),
-                    x + 1,
-                    y - 1,
-                    false,
+            for (let k = 0; k < 40; k++) {
+                const t = k * 0.157;
+                paint(
+                    d,
+                    tone[k % 3],
+                    x * T + 8 + Math.cos(t) * 48 - 2,
+                    (y + 1) * T + Math.sin(t) * 26 - 2,
+                    4,
+                    4,
                 );
             }
+            const door = add(gate(tone), x, y, false);
+            door.name = `${done.includes(key) ? "✔ " : ""}${all[key].title}`;
+            door.spark = tone;
+            glows.push({ x: x * T + 8, y: y * T, r: 40, color: rgb(tone[0]) });
             return { key, x, y };
         });
-        add(
-            boxed(
-                make(48, 96, (g) => {
-                    for (let i = 0; i < 9; i++)
+
+        // ---- spot foto di pinggir pulau ----
+        const art = (w, h, draw) => make(w, h, draw);
+        const SPOTS = [
+            [
+                "Dermaga Senja",
+                8,
+                33,
+                art(64, 44, (g) => {
+                    for (let x = 0; x < 64; x += 8)
+                        paint(g, x % 16 ? "#a8693a" : "#8a5a36", x, 30, 7, 12);
+                    paint(g, "#5a3626", 6, 8, 3, 26);
+                    paint(g, "#ffcf6a", 3, 2, 9, 9);
+                    paint(g, "#f7ead0", 34, 6, 18, 14);
+                    paint(g, "#3a2018", 32, 4, 2, 28);
+                    paint(g, "#8a5a36", 24, 24, 32, 7);
+                }),
+            ],
+            [
+                "Ayunan Sakura",
+                14,
+                14,
+                art(56, 60, (g) => {
+                    paint(g, "#5a3626", 6, 14, 5, 46);
+                    paint(g, "#5a3626", 45, 14, 5, 46);
+                    paint(g, "#5a3626", 4, 12, 48, 5);
+                    paint(g, "#e8d8b0", 20, 17, 2, 28);
+                    paint(g, "#e8d8b0", 34, 17, 2, 28);
+                    paint(g, "#a8693a", 17, 44, 22, 5);
+                    for (let i = 0; i < 70; i++)
                         paint(
                             g,
-                            i % 2 ? "#c4555a" : "#f0e8da",
-                            10 + i / 2,
-                            86 - i * 8,
-                            28 - i,
-                            9,
+                            ["#d0487f", "#f282a8", "#8e2f63"][i % 3],
+                            4 + rnd(46),
+                            rnd(12),
+                            6,
+                            5,
                         );
-                    paint(g, complete ? "#fff6b0" : "#77705f", 14, 4, 20, 14);
-                    paint(g, "#3d3852", 12, 0, 24, 5);
                 }),
-                [0, 30, 26],
-            ),
-            25,
-            19,
+            ],
+            [
+                "Gerbang Hati",
+                54,
+                14,
+                art(60, 56, (g) => {
+                    for (let a = 0; a < 6.28; a += 0.09) {
+                        const x = 16 * Math.sin(a) ** 3,
+                            y =
+                                13 * Math.cos(a) -
+                                5 * Math.cos(2 * a) -
+                                2 * Math.cos(3 * a) -
+                                Math.cos(4 * a);
+                        paint(
+                            g,
+                            a % 0.3 < 0.15 ? "#ff6f9c" : "#ffd1dc",
+                            27 + x * 1.7,
+                            24 - y * 1.6,
+                            6,
+                            6,
+                        );
+                    }
+                }),
+            ],
+            [
+                "Ladang Bunga",
+                60,
+                33,
+                art(72, 40, (g) => {
+                    for (let i = 0; i < 90; i++) {
+                        const x = rnd(68),
+                            y = 8 + rnd(28);
+                        paint(g, "#3f8f45", x + 1, y + 2, 1, 5);
+                        paint(
+                            g,
+                            [
+                                "#ffd84d",
+                                "#ff8fb0",
+                                "#b58cff",
+                                "#fff",
+                                "#ff7a45",
+                            ][i % 5],
+                            x - 1,
+                            y,
+                            4,
+                            3,
+                        );
+                    }
+                }),
+            ],
+            [
+                "Piringan Raksasa",
+                52,
+                53,
+                art(56, 56, (g) => {
+                    [
+                        [27, "#141020"],
+                        [22, "#2c2640"],
+                        [20, "#141020"],
+                        [15, "#2c2640"],
+                        [13, "#141020"],
+                        [8, "#f4c56b"],
+                        [2, "#141020"],
+                    ].forEach(([r, c]) => {
+                        g.fillStyle = c;
+                        g.beginPath();
+                        g.arc(28, 28, r, 0, 6.3);
+                        g.fill();
+                    });
+                    paint(g, "#fff6", 14, 12, 10, 3);
+                }),
+            ],
+            [
+                "Bulan Sabit",
+                16,
+                53,
+                art(56, 60, (g) => {
+                    g.fillStyle = "#ffe9a0";
+                    g.beginPath();
+                    g.arc(28, 28, 24, 0, 6.3);
+                    g.fill();
+                    g.globalCompositeOperation = "destination-out";
+                    g.beginPath();
+                    g.arc(40, 20, 21, 0, 6.3);
+                    g.fill();
+                    g.globalCompositeOperation = "source-over";
+                    paint(g, "#8a7ad0", 8, 52, 40, 6);
+                }),
+            ],
+        ].map(([name, x, y, img]) => {
+            brush(
+                [
+                    [cx, cy + 2],
+                    [
+                        Math.round((cx + x) / 2) + (y > cy ? 3 : -3),
+                        Math.round((cy + y) / 2) + (x > cx ? 3 : -3),
+                    ],
+                    [x, y + 2],
+                ],
+                0.9,
+                "p",
+            );
+            round(x, y + 1, 3.5, ".");
+            round(x, y + 2, 1.8, "p");
+            add(boxed(img, [0, 20, 6]), x, y, true);
+            glow(x, y - 1, 3, "255 200 230");
+            return { name, x, y };
+        });
+
+        // ---- mercusuar ----
+        const beacon = boxed(
+            make(112, 208, (g) => {
+                for (let y = 56; y < 200; y += 2) {
+                    const w = 44 + (y - 56) * 0.3;
+                    paint(
+                        g,
+                        Math.floor(y / 20) % 2 ? "#c4555a" : "#f0e8da",
+                        56 - w / 2,
+                        y,
+                        w,
+                        2,
+                    );
+                    paint(g, "rgb(0 0 0 / .18)", 56 + w / 2 - 9, y, 9, 2);
+                }
+                paint(g, "#3d3852", 28, 50, 56, 8);
+                paint(g, complete ? "#fff6b0" : "#77705f", 38, 24, 36, 26);
+                [46, 55, 64].forEach((x) => paint(g, "#3d3852", x, 24, 3, 26));
+                paint(g, "#3d3852", 34, 18, 44, 7);
+                paint(g, "#c4555a", 42, 8, 28, 10);
+                paint(g, "#ffd84d", 54, 0, 4, 9);
+                [
+                    [52, 76],
+                    [50, 112],
+                    [58, 140],
+                ].forEach(([x, y]) => {
+                    paint(g, "#3d3852", x, y, 10, 14);
+                    paint(g, "#ffcf6a", x + 2, y + 2, 6, 10);
+                });
+                paint(g, "#6b6478", 30, 198, 52, 10);
+                paint(g, "#3a2018", 44, 170, 24, 30);
+                paint(g, complete ? "#ffcf6a" : "#5a3626", 47, 174, 18, 26);
+            }),
+            [0, 84, 30],
         );
-        if (fragments) glow(25, 14, 2 + fragments / 2);
+        add(beacon, cx, cy - 3);
+        glow(cx, cy - 12, complete ? 9 : 4);
+        label_("MERCUSUAR", cx, cy - 2);
+
+        // ---- ruang dalam mercusuar ----
+        area(73, 27, 21, 13, "f");
         [
-            [20, 19],
-            [30, 19],
-            [19, 27],
-            [31, 27],
+            [74, 29],
+            [92, 29],
+            [74, 37],
+            [92, 37],
+        ].forEach(([x, y]) => lantern(x, y));
+        add(
+            boxed(
+                make(36, 34, (g) => {
+                    paint(g, "#6b6478", 4, 22, 28, 12);
+                    paint(g, "#948a9c", 0, 18, 36, 6);
+                    paint(g, "#ffd84d", 11, 0, 14, 12);
+                    paint(g, "#ffd84d", 6, 2, 24, 4);
+                    paint(g, "#ffd84d", 16, 12, 4, 6);
+                    paint(g, "#fff6b0", 14, 2, 3, 7);
+                }),
+                [0, 30, 14],
+            ),
+            83,
+            31,
+        );
+
+        [
+            [cx - 6, cy - 1],
+            [cx + 6, cy - 1],
+            [cx - 7, cy + 7],
+            [cx + 7, cy + 7],
         ].forEach(([x, y]) => lantern(x, y));
         add(
             boxed(
@@ -1356,34 +1601,118 @@ const worlds = {
                 [-18, 6, 6],
                 [18, 6, 6],
             ),
-            29,
-            23,
+            cx + 6,
+            cy + 4,
         );
-        glow(29, 23, 3);
-        forest(60, "sakura");
-        scatter(6, () => crate);
-        scatter(10, () => shroom, ".", false);
-        scatter(30, () => bush, ".", false);
-        start(25, 25);
+        glow(cx + 6, cy + 4, 3);
+        forest(110, "sakura");
+        scatter(8, () => crate);
+        scatter(30, () => shroom, ".", false);
+        scatter(14, () => stump);
+        scatter(20, () => rock);
+        scatter(90, () => bush, ".", false);
+        start(cx, cy + 3);
         progress(fragments, portals.length);
+
+        const spotNear = () => SPOTS.find((s_) => near(s_.x, s_.y + 2, 2.2));
+        const atDoor = () => near(cx, cy - 2, 1.6);
+        let told = null;
+        onAct = () => {
+            if (player.x > 68 * T) {
+                if (near(83, 32, 2.5)) achievement();
+                return;
+            }
+            if (atDoor()) {
+                if (!complete)
+                    return say(
+                        `Pintu mercusuar terkunci. Kumpulkan ${portals.length - fragments} fragmen lagi.`,
+                    );
+                sfx("portal");
+                Object.assign(player, { x: 83 * T + 8, y: 36 * T + 8 });
+                return say(
+                    "Di dalam mercusuar. Sentuh piala dengan AKSI, keluar lewat keset di bawah.",
+                );
+            }
+            const spot = spotNear();
+            if (spot) photo(spot.name);
+        };
         const todo = gates.find((g) => !done.includes(g.key));
         return {
             petals: "#f7a8c4",
+            next: todo ? [todo.x, todo.y] : complete ? [cx, cy - 2] : null,
+            doors: Object.fromEntries(gates.map((g) => [g.key, g])),
+            get indoor() {
+                return player.x > 68 * T ? "room" : undefined;
+            },
+            focus: () =>
+                player.x > 68 * T ? { x: player.x, y: 32.5 * T } : null,
             floor(g) {
+                g.drawImage(deco, 0, 0);
+                if (complete)
+                    for (let i = 0; i < 2; i++) {
+                        const a = time * 0.7 + i * 3.14,
+                            ox = cx * T + 8,
+                            oy = (cy - 3) * T - 160;
+                        g.fillStyle = "rgb(255 246 176 / .16)";
+                        g.beginPath();
+                        g.moveTo(ox, oy);
+                        g.lineTo(
+                            ox + Math.cos(a - 0.14) * 420,
+                            oy + Math.sin(a - 0.14) * 190,
+                        );
+                        g.lineTo(
+                            ox + Math.cos(a + 0.14) * 420,
+                            oy + Math.sin(a + 0.14) * 190,
+                        );
+                        g.fill();
+                    }
                 g.font = "8px monospace";
                 g.textAlign = "center";
                 g.fillStyle = "#3a2038";
                 g.fillText(
                     "PAPAN MISI · AKSI / ketuk",
-                    29 * T + 8,
-                    23 * T + 24,
+                    (cx + 6) * T + 8,
+                    (cy + 4) * T + 24,
                 );
+                SPOTS.forEach((s_) =>
+                    g.fillText(
+                        `📷 ${s_.name}`,
+                        s_.x * T + 8,
+                        (s_.y + 3) * T + 6,
+                    ),
+                );
+                // galeri artwork dan keset keluar di dalam mercusuar
+                portals.forEach((key, i) => {
+                    const x = (74 + i * 2.1) * T,
+                        image = cover(key);
+                    paint(g, "#ffd84d", x - 2, 25 * T - 2, 32, 32);
+                    if (image.complete && image.naturalWidth)
+                        g.drawImage(image, x, 25 * T, 28, 28);
+                });
+                paint(g, "#c4455a", 82 * T, 38 * T, 3 * T, T + 6);
+                g.fillStyle = "#fff";
+                g.fillText("KELUAR", 83 * T + 8, 39 * T + 2);
             },
-            next: todo && [todo.x, todo.y],
-            doors: Object.fromEntries(gates.map((g) => [g.key, g])),
             update() {
                 const hit = gates.find((g) => near(g.x, g.y));
                 if (hit) travel(`${data.hubUrl}/${hit.key}`, colorsOf(hit.key));
+                if (player.x > 68 * T && player.y > 38 * T) {
+                    sfx("portal");
+                    Object.assign(player, {
+                        x: cx * T + 8,
+                        y: (cy - 1) * T + 8,
+                    });
+                }
+                const here = atDoor() ? "door" : (spotNear()?.name ?? null);
+                if (here && here !== told)
+                    say(
+                        here === "door"
+                            ? complete
+                                ? "AKSI untuk masuk mercusuar."
+                                : "Mercusuar terbuka setelah semua fragmen terkumpul."
+                            : `${here}: tekan AKSI untuk berfoto.`,
+                    );
+                told = here;
             },
         };
     },
@@ -2259,7 +2588,7 @@ const ENDS = {
     "sorak-sepi": [14, 7],
     "sumpah-percuma": [22, 6],
 };
-if (!slug) papers = [{ thing: add(paper, 22, 26, false) }];
+if (!slug) papers = [{ thing: add(paper, 31, 40, false) }];
 if (ENDS[slug]) story(...ENDS[slug]);
 if (!slug)
     trophies = [...portals, ...Object.keys(data.bonus)]
@@ -2360,16 +2689,17 @@ function mist(cx, cy) {
         }
 }
 function render() {
+    const focus = level.focus?.() ?? player;
     const cx = Math.round(
         W * T < view.width
             ? (W * T - view.width) / 2
             : Math.max(
                   0,
-                  Math.min(W * T - view.width, player.x - view.width / 2),
+                  Math.min(W * T - view.width, focus.x - view.width / 2),
               ),
     );
     const cy = Math.round(
-        Math.max(0, Math.min(H * T - view.height, player.y - view.height / 2)),
+        Math.max(0, Math.min(H * T - view.height, focus.y - view.height / 2)),
     );
     paint(ctx, sky, 0, 0, view.width, view.height);
     cam = [cx, cy];
