@@ -1022,6 +1022,7 @@ function flyers() {
     }
 }
 function modal(title) {
+    const was = paused;
     paused = true;
     keys.clear();
     const veil = document.createElement("div"),
@@ -1037,7 +1038,7 @@ function modal(title) {
     $("game-shell").append(veil);
     const close = () => {
         veil.remove();
-        paused = false;
+        paused = was;
     };
     return { box, close };
 }
@@ -1089,50 +1090,177 @@ const load = (src) =>
         img.onerror = () => ok(null);
         img.src = src;
     });
-async function card(tall) {
+async function card(tall, only, ig) {
+    const keys = only ? [only] : portals;
     const c = Object.assign(document.createElement("canvas"), {
         width: tall ? 1080 : 1920,
         height: tall ? 1920 : 1080,
     });
     const g = c.getContext("2d"),
-        w = c.width;
-    const fill = g.createLinearGradient(0, 0, w, c.height);
-    ["#17133a", "#4a2a6b", "#b0487a", "#f4a15b"].forEach((color, i) =>
+        w = c.width,
+        h = c.height;
+    const tones = only ? colorsOf(only) : ["#4a2a6b", "#b0487a", "#f4a15b"];
+    const fill = g.createLinearGradient(0, 0, w, h);
+    ["#141030", tones[0], tones[1], "#141030"].forEach((color, i) =>
         fill.addColorStop(i / 3, color),
     );
     g.fillStyle = fill;
-    g.fillRect(0, 0, w, c.height);
+    g.fillRect(0, 0, w, h);
+    // bentuk abstrak: gumpalan, gelombang, dan serpihan warna lagu
+    const all3 = only ? tones : portals.map((key) => colorsOf(key)[0]);
+    for (let i = 0; i < 14; i++) {
+        g.fillStyle = all3[i % all3.length] + "55";
+        g.beginPath();
+        g.ellipse(
+            (i * 397) % w,
+            (i * 613) % h,
+            90 + (i % 4) * 60,
+            60 + (i % 3) * 50,
+            i,
+            0,
+            6.3,
+        );
+        g.fill();
+    }
+    g.lineWidth = 7;
+    for (let i = 0; i < 7; i++) {
+        g.strokeStyle = all3[i % all3.length] + "aa";
+        g.beginPath();
+        for (let x = 0; x <= w; x += 20)
+            g.lineTo(x, (i * h) / 7 + 80 + Math.sin(x * 0.012 + i * 2) * 46);
+        g.stroke();
+    }
+    for (let i = 0; i < 260; i++) {
+        g.fillStyle = i % 3 ? "#fff9" : all3[i % all3.length];
+        g.fillRect(
+            (i * 149) % w,
+            (i * 251) % h,
+            6 + (i % 3) * 4,
+            6 + (i % 3) * 4,
+        );
+    }
     const arts = await Promise.all(
-        portals.map((key) => load(`${data.assets.artwork}/${key}.webp`)),
+        keys.map((key) => load(`${data.assets.artwork}/${key}.webp`)),
     );
-    const size = tall ? 300 : 270,
-        gap = 20,
-        left = tall ? (w - size * 3 - gap * 2) / 2 : 90,
-        top = tall ? 470 : 115;
-    arts.forEach((art, i) => {
-        if (art)
-            g.drawImage(
-                art,
-                left + (i % 3) * (size + gap),
-                top + Math.floor(i / 3) * (size + gap),
-                size,
-                size,
-            );
-    });
-    const x = tall ? w / 2 : 1450,
-        y = tall ? 190 : 270;
-    g.textAlign = "center";
-    g.fillStyle = "#fff6dc";
-    const line = (text, dy, px) => {
+    const mid = tall ? w / 2 : 1420;
+    const text = (value, y, px, color = "#fff6dc", x = mid) => {
         g.font = `bold ${px}px 'Pixelify Sans', monospace`;
-        g.fillText(text, x, y + dy, tall ? 1000 : 780);
+        g.textAlign = "center";
+        g.fillStyle = "#0008";
+        g.fillText(value, x + 4, y + 4, tall ? 980 : 880);
+        g.fillStyle = color;
+        g.fillText(value, x, y, tall ? 980 : 880);
     };
-    line("MAP OF FEELINGS", 0, 90);
-    line("Semua 9 Fragmen Rasa terkumpul", 90, 46);
-    line("Penjelajah Perasaan", 165, 62);
+    const frame = (art, x, y, size, turn, color) => {
+        g.save();
+        g.translate(x, y);
+        g.rotate(turn);
+        g.shadowColor = color;
+        g.shadowBlur = 40;
+        g.fillStyle = "#fff8e8";
+        g.fillRect(-size / 2 - 16, -size / 2 - 16, size + 32, size + 56);
+        g.shadowBlur = 0;
+        if (art) g.drawImage(art, -size / 2, -size / 2, size, size);
+        g.restore();
+    };
+    const left = tall ? w / 2 : 520;
+    if (only) {
+        const cy = tall ? 760 : 540;
+        // piringan hitam mengintip dari balik artwork
+        [
+            [340, "#0d0b16"],
+            [300, "#221c34"],
+            [280, "#0d0b16"],
+            [220, "#221c34"],
+            [200, "#0d0b16"],
+            [96, tones[0]],
+            [18, "#fff8e8"],
+        ].forEach(([r, color]) => {
+            g.fillStyle = color;
+            g.beginPath();
+            g.arc(left + 150, cy, r, 0, 6.3);
+            g.fill();
+        });
+        frame(arts[0], left - 90, cy, 600, -0.05, tones[0]);
+    } else
+        arts.forEach((art, i) =>
+            frame(
+                art,
+                left + ((i % 3) - 1) * (tall ? 290 : 300),
+                (tall ? 450 : 240) + Math.floor(i / 3) * (tall ? 280 : 300),
+                tall ? 230 : 250,
+                (((i * 7) % 5) - 2) * 0.035,
+                colorsOf(keys[i])[0],
+            ),
+        );
+    text("MAP OF FEELINGS", tall ? 190 : 170, 88);
+    text(
+        only ? "Aku baru menjelajahi" : "Semua 9 Fragmen Rasa terkumpul",
+        tall ? 265 : 250,
+        40,
+        "#ffd84d",
+    );
+    text(only ? all[only].title : "Penjelajah Perasaan", tall ? 1260 : 350, 76);
+    text(
+        only
+            ? `${all[only].artist ?? "Whisnu Santika"} · ${all[only].place}`
+            : "Whisnu Santika",
+        tall ? 1325 : 420,
+        36,
+    );
+    for (let i = 0; i < 40; i++) {
+        const tallBar =
+            14 + Math.abs(Math.sin(i * 1.7) + Math.sin(i * 0.43)) * 34;
+        g.fillStyle = all3[i % all3.length];
+        g.fillRect(
+            mid - 400 + i * 20,
+            (tall ? 1420 : 520) - tallBar / 2,
+            12,
+            tallBar,
+        );
+    }
     g.imageSmoothingEnabled = false;
-    g.drawImage(hero, 0, 0, 32, 47, x - 128, tall ? 1430 : 480, 256, 376);
-    line("game.mapoffeelings.com", tall ? 1660 : 700, 40);
+    g.drawImage(
+        hero,
+        0,
+        0,
+        32,
+        47,
+        mid - (tall ? 430 : 120),
+        tall ? 1470 : 580,
+        224,
+        329,
+    );
+    // tiket berisi nama Instagram
+    const tx = tall ? mid + 90 : mid,
+        ty = tall ? 1640 : 950;
+    g.fillStyle = "#fff8e8";
+    g.fillRect(tx - 310, ty - 70, 620, 140);
+    g.fillStyle = tones[0];
+    g.fillRect(tx - 310, ty - 70, 24, 140);
+    g.fillStyle = "#201634";
+    g.textAlign = "center";
+    g.font = "bold 54px 'Pixelify Sans', monospace";
+    g.fillText(ig ? `@${ig}` : "Penjelajah", tx, ty, 560);
+    g.font = "28px 'Pixelify Sans', monospace";
+    g.fillText(
+        new Date().toLocaleDateString("id-ID", {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+        }),
+        tx,
+        ty + 45,
+        560,
+    );
+    text(
+        "game.mapoffeelings.com",
+        tall ? 1860 : 1055,
+        34,
+        "#fff6dc",
+        tall ? w / 2 : mid,
+    );
     return c;
 }
 // Foto polaroid dari tampilan saat ini.
@@ -1289,55 +1417,180 @@ function artPopup(key) {
         }),
         link,
         listen,
+        button("◎ Buat Story Instagram", "margin:4px", () => achievement(key)),
         back,
     );
     sfx("paper");
 }
-function achievement() {
-    const { box, close } = modal("Pencapaian terbuka!");
+function achievement(only) {
+    const key = typeof only === "string" ? only : null;
+    const { box, close } = modal(
+        key ? "Bagikan lagu ini ke Story" : "Pencapaian terbuka!",
+    );
+    const input = Object.assign(document.createElement("input"), {
+        placeholder: "Nama Instagram kamu",
+        maxLength: 30,
+    });
+    input.setAttribute("aria-label", "Nama Instagram");
+    input.style.cssText =
+        "width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font:inherit;text-align:center";
+    try {
+        input.value = localStorage.getItem("mof-ig") ?? "";
+    } catch {
+        /* kosong */
+    }
     const preview = document.createElement("img");
     preview.style.cssText =
-        "display:block;margin:auto;max-width:100%;max-height:50vh";
-    let file = null;
-    const draw = async (tall) => {
-        const canvas = await card(tall);
+        "display:block;margin:auto;max-width:100%;max-height:48vh";
+    let file = null,
+        tall = true,
+        version = 0;
+    const draw = async () => {
+        const mine = ++version;
+        const ig = input.value.replace(/[^\w.]/g, "");
+        try {
+            localStorage.setItem("mof-ig", ig);
+        } catch {
+            /* tidak tersimpan */
+        }
+        const canvas = await card(tall, key, ig);
+        if (mine !== version) return;
+        preview.src = canvas.toDataURL();
         canvas.toBlob((blob) => {
             file = new File(
                 [blob],
-                `map-of-feelings-${tall ? "potret" : "lanskap"}.png`,
+                `map-of-feelings-${key ?? "semua"}-${tall ? "story" : "lanskap"}.png`,
                 { type: "image/png" },
             );
-            preview.src = canvas.toDataURL();
         });
     };
-    const save = () => {
-        if (!file) return;
-        const link = Object.assign(document.createElement("a"), {
+    input.addEventListener("change", draw);
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") input.blur();
+    });
+    const save = () =>
+        file &&
+        Object.assign(document.createElement("a"), {
             href: URL.createObjectURL(file),
             download: file.name,
-        });
-        link.click();
-    };
-    const share = () => {
-        if (file && navigator.canShare?.({ files: [file] }))
-            navigator
-                .share({
-                    files: [file],
-                    text: "Aku sudah menjelajahi Map of Feelings! game.mapoffeelings.com",
-                })
-                .catch(() => {});
-        else save();
-    };
+        }).click();
+    const share = () =>
+        file && navigator.canShare?.({ files: [file] })
+            ? navigator.share({ files: [file] }).catch(() => {})
+            : save();
+    box.append(input, preview);
+    if (!key)
+        box.append(
+            button("Story (potret)", "margin:4px", () => {
+                tall = true;
+                draw();
+            }),
+            button("Lanskap", "margin:4px", () => {
+                tall = false;
+                draw();
+            }),
+        );
     box.append(
-        preview,
-        button("Potret", "margin:4px", () => draw(true)),
-        button("Lanskap", "margin:4px", () => draw(false)),
-        button("Bagikan", "margin:4px", share),
+        button(
+            "Bagikan ke Story",
+            "margin:4px;background:#e1306c;color:#fff;font-weight:bold",
+            share,
+        ),
         button("Unduh", "margin:4px", save),
         button("Tutup", "margin:4px", close),
     );
     sfx("win");
-    draw(innerHeight > innerWidth);
+    draw();
+}
+// ---- buku tamu ----
+async function guestbook() {
+    const { box, close } = modal("📖 Buku Tamu Kota Dermaga");
+    const url = data.hubUrl.replace(/\/jelajah.*$/, "/buku-tamu");
+    const input = Object.assign(document.createElement("input"), {
+        placeholder: "Tulis namamu",
+        maxLength: 24,
+    });
+    input.style.cssText =
+        "width:100%;box-sizing:border-box;padding:10px;font:inherit;text-align:center";
+    const note = document.createElement("small"),
+        list = document.createElement("div");
+    list.style.cssText =
+        "max-height:38vh;overflow:auto;margin:8px 0;text-align:left";
+    const when = new Intl.DateTimeFormat("id-ID", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        hour: "2-digit",
+        minute: "2-digit",
+    });
+    const show_ = (entries) => {
+        list.replaceChildren(
+            ...entries.map((entry, i) => {
+                const row = document.createElement("p");
+                row.style.cssText = `margin:4px 0;padding:8px;background:#ffffff10;border-left:5px solid ${colorsOf(portals[i % 9])[0]}`;
+                row.append(
+                    Object.assign(document.createElement("strong"), {
+                        textContent: entry.name,
+                    }),
+                    Object.assign(document.createElement("small"), {
+                        textContent: ` · ${when.format(new Date(entry.at))}`,
+                    }),
+                );
+                return row;
+            }),
+        );
+        if (!entries.length)
+            list.textContent = "Belum ada yang menulis. Jadilah yang pertama.";
+    };
+    const send = async () => {
+        if (!input.value.trim()) return;
+        const token = decodeURIComponent(
+            document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? "",
+        );
+        try {
+            const reply = await fetch(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json",
+                    "X-XSRF-TOKEN": token,
+                },
+                body: JSON.stringify({ name: input.value }),
+            });
+            if (!reply.ok) throw new Error(reply.status);
+            show_(await reply.json());
+            note.textContent = "Namamu sudah tercatat.";
+            input.value = "";
+            sfx("pickup");
+        } catch {
+            note.textContent =
+                "Belum tersimpan. Pakai huruf dan angka saja, lalu coba lagi sebentar.";
+        }
+    };
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") send();
+    });
+    box.append(
+        input,
+        button(
+            "Tulis di buku tamu",
+            "margin:6px;background:#f4c56b;color:#201634;font-weight:bold",
+            send,
+        ),
+        note,
+        list,
+        button("Tutup", "margin:4px", close),
+    );
+    sfx("paper");
+    try {
+        show_(
+            await (
+                await fetch(url, { headers: { Accept: "application/json" } })
+            ).json(),
+        );
+    } catch {
+        list.textContent = "Daftar tamu belum bisa dimuat.";
+    }
 }
 const label_ = (text, x, y) =>
     things.push({
@@ -1511,16 +1764,55 @@ const worlds = {
             [0, 3, 3, 27],
             [53, 3, 3, 27],
         ].forEach(([x, y, w, h]) => area(x, y, w, h, "."));
-        [6, 14, 22, 34, 42, 50].forEach((x, i) =>
-            add(
-                boxed(
-                    house(["#8a4b5c", "#4f5f8f", "#7a5a3a"][i % 3]),
-                    [0, 64, 30],
-                ),
-                x,
-                7,
-            ),
-        );
+        // Rumah: atap berbeda (kubah, runcing, bertingkat) dengan corak dinding warna lagu.
+        const hall = (i) =>
+            boxed(
+                make(80, 92, (g) => {
+                    const [a, b, c] = colorsOf(portals[i]),
+                        roof = i % 3;
+                    paint(g, "#3a2440", 8, 40, 64, 50);
+                    paint(g, b, 11, 43, 58, 47);
+                    for (let y = 46; y < 86; y += 7)
+                        for (let x = 14; x < 66; x += 7) {
+                            if (i % 2)
+                                paint(g, a, x + ((y / 7) % 2) * 3, y, 3, 3);
+                            else
+                                paint(
+                                    g,
+                                    a,
+                                    x,
+                                    y + Math.round(Math.sin(x * 0.3 + i) * 3),
+                                    7,
+                                    2,
+                                );
+                        }
+                    for (let k = 0; k < 34; k++) {
+                        const w =
+                            roof === 0
+                                ? 72 * Math.sqrt(1 - ((33 - k) / 34) ** 2)
+                                : roof === 1
+                                  ? 6 + k * 2
+                                  : 30 + (k % 12) * 4 + k;
+                        paint(g, k % 6 < 3 ? a : c, 40 - w / 2, 8 + k, w, 1);
+                    }
+                    paint(g, "#ffd84d", 39, 0, 2, 9);
+                    paint(g, c, 41, 1, 9, 5);
+                    paint(g, "#2a1610", 33, 66, 14, 24);
+                    paint(g, "#ffcf6a", 35, 69, 10, 6);
+                    [16, 56].forEach((x) => {
+                        paint(g, "#3a2440", x - 2, 52, 14, 14);
+                        paint(g, "#ffe9a0", x, 54, 10, 10);
+                        paint(g, "#3a2440", x + 4, 54, 2, 10);
+                        paint(g, "#3f8f45", x - 2, 66, 14, 3);
+                        paint(g, "#ff6f9c", x, 64, 3, 3);
+                        paint(g, "#fff", x + 6, 64, 3, 3);
+                    });
+                    for (let x = 8; x < 72; x += 8)
+                        paint(g, x % 16 ? "#fff1c9" : c, x, 40, 8, 6 + (x % 3));
+                }),
+                [0, 64, 30],
+            );
+        [6, 14, 22, 34, 42, 50].forEach((x, i) => add(hall(i), x, 7));
         const stands = portals.map((key, i) => {
             const x = 8 + (i % 5) * 10 + (i > 4 ? 5 : 0),
                 y = i > 4 ? 23 : 15,
@@ -1564,6 +1856,63 @@ const worlds = {
                 }),
                 [0, 36, 10],
             );
+        // Booth: piringan hitam, kaset, es, headphone, bunga, dan foto.
+        const goods = [
+            ["..kkk..", ".kkkkk.", "kkkykkk", ".kkkkk.", "..kkk.."],
+            ["kkkkkkk", "kwwwwwk", "kwkwkwk", "kkyyykk"],
+            ["...w...", "..rr...", ".yyyyy.", ".yyyyy.", "..yyy.."],
+            [".kkkkk.", "k.....k", "kk...kk", "kk...kk"],
+            [".r.y.r.", "rrryrrr", ".g.g.g.", "..bbb.."],
+            ["kkkkkkk", "kwwkwwk", "kwkykwk", "kwwkwwk", "kkkkkkk"],
+        ];
+        const booth = (i) =>
+            boxed(
+                make(60, 60, (g) => {
+                    const [a, b, c] = colorsOf(portals[i]);
+                    paint(g, "#4a2a3c", 6, 24, 3, 36);
+                    paint(g, "#4a2a3c", 51, 24, 3, 36);
+                    paint(g, b, 6, 22, 48, 22);
+                    paint(g, "#3a2440", 8, 24, 44, 18);
+                    for (let x = 0; x < 60; x += 6) {
+                        const top =
+                            i % 2
+                                ? 4 + Math.abs(x - 27) / 3
+                                : 8 + Math.sin(x * 0.25 + i) * 6;
+                        paint(
+                            g,
+                            x % 12 ? "#fff1c9" : a,
+                            x,
+                            top,
+                            6,
+                            22 - top + (x % 12 ? 2 : 5),
+                        );
+                    }
+                    g.drawImage(
+                        pix(
+                            goods[i],
+                            {
+                                k: "#141020",
+                                y: "#ffd84d",
+                                w: "#fff",
+                                r: "#ff6f7d",
+                                g: "#3f8f45",
+                                b: "#5a3626",
+                            },
+                            3,
+                        ),
+                        20,
+                        26,
+                    );
+                    paint(g, "#8a5a36", 4, 43, 52, 14);
+                    for (let x = 8; x < 54; x += 9) {
+                        paint(g, c, x, 47, 5, 5);
+                        paint(g, a, x + 1, 48, 3, 3);
+                    }
+                    for (let x = 8; x < 54; x += 7)
+                        paint(g, x % 14 ? "#ffe9a0" : "#ff9fc0", x, 24, 3, 3);
+                }),
+                [0, 46, 14],
+            );
         [
             [6, 19],
             [50, 19],
@@ -1572,9 +1921,31 @@ const worlds = {
             [16, 29],
             [40, 29],
         ].forEach(([x, y], i) => {
-            add(tent(colorsOf(portals[i])[0]), x, y);
-            lantern(x + 2, y);
+            add(booth(i), x, y);
+            lantern(x + 3, y);
         });
+        add(
+            boxed(
+                make(56, 56, (g) => {
+                    paint(g, "#4a2a1a", 6, 30, 5, 26);
+                    paint(g, "#4a2a1a", 45, 30, 5, 26);
+                    paint(g, "#c4455a", 0, 4, 56, 8);
+                    paint(g, "#8a5a36", 3, 12, 50, 30);
+                    paint(g, "#fff1c9", 8, 16, 19, 22);
+                    paint(g, "#fff1c9", 29, 16, 19, 22);
+                    for (let y = 19; y < 36; y += 4) {
+                        paint(g, "#8a5a36", 11, y, 13, 1);
+                        paint(g, "#8a5a36", 32, y, 13, 1);
+                    }
+                    paint(g, "#ffd84d", 24, 0, 8, 8);
+                }),
+                [-19, 6, 6],
+                [19, 6, 6],
+            ),
+            28,
+            27,
+        );
+        glow(28, 27, 4);
         add(
             boxed(
                 make(96, 48, (g) => {
@@ -1627,7 +1998,8 @@ const worlds = {
             phase: rnd(6),
         }));
         const artNear = () => stands.find((a) => near(a.x, a.y + 1, 1.8));
-        const atStage = () => near(28, 12, 3),
+        const atBook = () => near(28, 28, 1.8),
+            atStage = () => near(28, 12, 3),
             atShip = () => near(30, 38, 2);
         const home = () =>
             dialog(
@@ -1639,6 +2011,7 @@ const worlds = {
         onAct = () => {
             const a = artNear();
             if (a) artPopup(a.key);
+            else if (atBook()) guestbook();
             else if (atStage()) achievement();
             else if (atShip()) home();
         };
@@ -1696,6 +2069,7 @@ const worlds = {
                 g.textAlign = "center";
                 g.fillStyle = "#3a2038";
                 g.fillText("PANGGUNG PENCAPAIAN", 28 * T + 8, 12 * T + 10);
+                g.fillText("📖 BUKU TAMU", 28 * T + 8, 28 * T + 8);
                 stands.forEach((a) =>
                     g.fillText(all[a.key].title, a.x * T + 8, a.y * T + 24),
                 );
@@ -1721,10 +2095,19 @@ const worlds = {
                 }
                 const here =
                     artNear()?.key ??
-                    (atStage() ? "stage" : atShip() ? "ship" : null);
+                    (atBook()
+                        ? "book"
+                        : atStage()
+                          ? "stage"
+                          : atShip()
+                            ? "ship"
+                            : null);
                 if (here && here !== told) {
                     if (here === "ship") home();
-                    else
+                    else if (here === "book") {
+                        keys.clear();
+                        guestbook();
+                    } else
                         say(
                             here === "stage"
                                 ? "Panggung: tekan AKSI untuk kartu pencapaian."
@@ -3712,6 +4095,7 @@ $("return-hub-button").addEventListener("click", () =>
 );
 const stick = { x: 0, z: 0 };
 addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return;
     const key = e.key.toLowerCase();
     if (key.startsWith("arrow") || key === " ") e.preventDefault();
     if ((key === "e" || key === " ") && !e.repeat && !paused) {
@@ -3810,6 +4194,11 @@ function playSong() {
             "↻ Jelajahi lagi",
             `${wide}background:transparent;color:#f7ecd6;border:2px solid #f7ecd6`,
             () => location.reload(),
+        ),
+        button(
+            "◎ Buat Story Instagram",
+            `${wide}background:#e1306c;color:#fff;border:2px solid #e1306c`,
+            () => achievement(slug),
         ),
         button(
             "⌂ Kembali ke base",

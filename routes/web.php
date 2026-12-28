@@ -35,3 +35,26 @@ Route::get('/jelajah/{slug}', function (string $slug) {
         'bonus' => $bonus,
     ]);
 })->name('explore');
+
+// Buku tamu Kota Dermaga: disimpan di file karena project tidak memakai database.
+Route::get('/buku-tamu', function () {
+    $file = storage_path('app/buku-tamu.json');
+
+    return response()->json(is_file($file) ? (json_decode(file_get_contents($file), true) ?: []) : []);
+});
+
+Route::post('/buku-tamu', function (Illuminate\Http\Request $request) {
+    $data = $request->validate(['name' => ['required', 'string', 'max:24', 'regex:/^[\pL\pN ._-]+$/u']]);
+    $handle = fopen(storage_path('app/buku-tamu.json'), 'c+');
+    flock($handle, LOCK_EX); // cegah dua pengunjung saling menimpa
+    $entries = json_decode(stream_get_contents($handle), true) ?: [];
+    array_unshift($entries, ['name' => trim($data['name']), 'at' => now()->toIso8601String()]);
+    $entries = array_slice($entries, 0, 200);
+    ftruncate($handle, 0);
+    rewind($handle);
+    fwrite($handle, json_encode($entries, JSON_UNESCAPED_UNICODE));
+    flock($handle, LOCK_UN);
+    fclose($handle);
+
+    return response()->json($entries, 201);
+})->middleware('throttle:5,1');
