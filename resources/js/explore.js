@@ -1422,32 +1422,79 @@ function artPopup(key) {
     );
     sfx("paper");
 }
+// Gaya dua popup: kartu undangan (pencapaian) dan buku catatan (buku tamu).
+document.head.appendChild(document.createElement("style")).textContent = `
+.mof-card{box-sizing:border-box;width:100%;max-height:94vh;overflow:auto;text-align:center;font-family:'Pixelify Sans',monospace;position:relative;border-radius:14px;animation:mof-pop .45s cubic-bezier(.2,1.4,.4,1)}
+@keyframes mof-pop{from{transform:scale(.7) rotate(-3deg);opacity:0}}
+.mof-card h2{margin:4px 0}.mof-card small{letter-spacing:3px;text-transform:uppercase}
+.mof-card button{font:inherit;cursor:pointer;margin:4px;padding:10px 16px;border-radius:999px;border:2px solid currentColor;background:transparent;color:inherit}
+.mof-card button:hover{translate:0 -2px}.mof-card button:disabled{opacity:.35;cursor:default}
+.mof-field{display:flex;align-items:center;gap:8px;margin:12px auto;max-width:360px;padding:4px 16px;border-radius:999px;background:#fff;border:3px solid #c9973f;box-shadow:0 4px 0 #c9973f55}
+.mof-field:focus-within{border-color:#e1306c;box-shadow:0 0 0 4px #e1306c33}
+.mof-field b{color:#e1306c;font-size:1.3rem}
+.mof-field input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:1.1rem;color:#2a1c3c;padding:8px 0}
+.mof-invite{max-width:520px;padding:22px 20px;color:#4a2a1a;background:radial-gradient(circle,#fffdf4 40%,#f3e2bd);border:10px double #c9973f;box-shadow:0 0 0 4px #4a2a3c,0 24px 60px #000a}
+.mof-invite::before,.mof-invite::after{content:'❦';position:absolute;top:8px;font-size:2rem;color:#c9973f}
+.mof-invite::before{left:14px}.mof-invite::after{right:14px;transform:scaleX(-1)}
+.mof-seal{width:46px;height:46px;margin:-10px auto 2px;border-radius:50%;display:grid;place-items:center;font-size:1.8rem;color:#ffe9a0;background:radial-gradient(circle at 35% 30%,#e0596f,#8f1f3a);box-shadow:0 0 0 5px #b52d4a55}
+.mof-invite img{display:block;margin:10px auto;max-width:100%;max-height:30vh;border:8px solid #fff;box-shadow:0 10px 24px #0005;rotate:-1.2deg}
+.mof-invite .mof-main{background:linear-gradient(90deg,#833ab4,#e1306c,#f77737);border:0;color:#fff;font-weight:bold}
+.mof-book{max-width:480px;padding:20px 18px 14px 40px;color:#f7ecd6;background:linear-gradient(90deg,#5a1f33 0 24px,#c9973f 24px 28px,#22304f 28px);box-shadow:0 0 0 3px #c9973f,0 24px 60px #000a}
+.mof-book .mof-field{color:#2a1c3c}
+.mof-book ol{list-style:none;padding:0;margin:10px 0;min-height:250px;text-align:left;background:repeating-linear-gradient(#fdf6e3 0 49px,#c9b98f 49px 50px);color:#2a1c3c;border-radius:8px;overflow:hidden}
+.mof-book li{display:flex;align-items:center;gap:10px;height:50px;padding:0 10px}
+.mof-stamp{width:30px;height:34px;display:grid;place-items:center;color:#fff;border:2px dashed #fff;outline:3px solid currentColor;font-size:.8rem;rotate:-6deg}
+.mof-book li strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mof-book li time{font-size:.75rem;text-align:right;opacity:.75}
+.mof-book li.mine{background:#ffe9a0}
+`;
+function fancy(title, theme) {
+    const { box, close } = modal(title);
+    box.removeAttribute("style");
+    box.className = `mof-card ${theme}`;
+    return { box, close };
+}
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+function igField(placeholder) {
+    const field = el("label", { className: "mof-field" }),
+        input = el("input", {
+            placeholder,
+            maxLength: 30,
+            autocomplete: "off",
+            spellcheck: false,
+            autocapitalize: "none",
+        });
+    input.setAttribute("aria-label", "Username Instagram");
+    input.addEventListener("input", () => {
+        input.value = input.value.toLowerCase().replace(/[^a-z0-9._]/g, "");
+    });
+    field.append(el("b", { textContent: "@" }), input);
+    return { field, input };
+}
 function achievement(only) {
     const key = typeof only === "string" ? only : null;
-    const { box, close } = modal(
-        key ? "Bagikan lagu ini ke Story" : "Pencapaian terbuka!",
+    const { box, close } = fancy(
+        key ? "Kartu Lagu Untukmu" : "Kamu Diundang!",
+        "mof-invite",
     );
-    const input = Object.assign(document.createElement("input"), {
-        placeholder: "Nama Instagram kamu",
-        maxLength: 30,
-    });
-    input.setAttribute("aria-label", "Nama Instagram");
-    input.style.cssText =
-        "width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;font:inherit;text-align:center";
+    box.prepend(
+        el("div", { className: "mof-seal", textContent: "♫" }),
+        el("small", { textContent: "Whisnu Santika mempersembahkan" }),
+    );
+    const { field, input } = igField("username instagram kamu");
     try {
         input.value = localStorage.getItem("mof-ig") ?? "";
     } catch {
         /* kosong */
     }
-    const preview = document.createElement("img");
-    preview.style.cssText =
-        "display:block;margin:auto;max-width:100%;max-height:48vh";
+    const preview = el("img", { alt: "Pratinjau kartu" });
     let file = null,
         tall = true,
-        version = 0;
+        version = 0,
+        wait;
     const draw = async () => {
-        const mine = ++version;
-        const ig = input.value.replace(/[^\w.]/g, "");
+        const mine = ++version,
+            ig = input.value;
         try {
             localStorage.setItem("mof-ig", ig);
         } catch {
@@ -1464,13 +1511,15 @@ function achievement(only) {
             );
         });
     };
-    input.addEventListener("change", draw);
-    input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") input.blur();
+    // kartu ikut berubah sambil mengetik
+    input.addEventListener("input", () => {
+        file = null;
+        clearTimeout(wait);
+        wait = setTimeout(draw, 250);
     });
     const save = () =>
         file &&
-        Object.assign(document.createElement("a"), {
+        el("a", {
             href: URL.createObjectURL(file),
             download: file.name,
         }).click();
@@ -1478,72 +1527,110 @@ function achievement(only) {
         file && navigator.canShare?.({ files: [file] })
             ? navigator.share({ files: [file] }).catch(() => {})
             : save();
-    box.append(input, preview);
+    const main = button("◎ Bagikan ke Story", "", share);
+    main.className = "mof-main";
+    box.append(
+        el("p", {
+            textContent: key
+                ? `Ajak temanmu mendengar ${all[key].title}.`
+                : "Sembilan rasa sudah kamu jelajahi. Tulis namamu di kartu ini.",
+        }),
+        field,
+        preview,
+    );
     if (!key)
         box.append(
-            button("Story (potret)", "margin:4px", () => {
+            button("▯ Potret", "", () => {
                 tall = true;
                 draw();
             }),
-            button("Lanskap", "margin:4px", () => {
+            button("▭ Lanskap", "", () => {
                 tall = false;
                 draw();
             }),
+            el("br", {}),
         );
-    box.append(
-        button(
-            "Bagikan ke Story",
-            "margin:4px;background:#e1306c;color:#fff;font-weight:bold",
-            share,
-        ),
-        button("Unduh", "margin:4px", save),
-        button("Tutup", "margin:4px", close),
-    );
+    box.append(main, button("⤓ Unduh", "", save), button("Tutup", "", close));
     sfx("win");
     draw();
 }
-// ---- buku tamu ----
 async function guestbook() {
-    const { box, close } = modal("📖 Buku Tamu Kota Dermaga");
+    const { box, close } = fancy("Buku Tamu Kota Dermaga", "mof-book");
     const url = data.hubUrl.replace(/\/jelajah.*$/, "/buku-tamu");
-    const input = Object.assign(document.createElement("input"), {
-        placeholder: "Tulis namamu",
-        maxLength: 24,
-    });
-    input.style.cssText =
-        "width:100%;box-sizing:border-box;padding:10px;font:inherit;text-align:center";
-    const note = document.createElement("small"),
-        list = document.createElement("div");
-    list.style.cssText =
-        "max-height:38vh;overflow:auto;margin:8px 0;text-align:left";
+    const { field, input } = igField("username ig kamu");
+    const lead = el("p", { textContent: "Tinggalkan username IG kamu" }),
+        note = el("small", { role: "status" }),
+        list = el("ol", {}),
+        pager = el("div", {});
     const when = new Intl.DateTimeFormat("id-ID", {
         weekday: "long",
         day: "numeric",
-        month: "long",
+        month: "short",
         hour: "2-digit",
         minute: "2-digit",
     });
-    const show_ = (entries) => {
+    let entries = [],
+        mine = null,
+        page = 0;
+    const render_ = () => {
+        const pages = Math.max(1, Math.ceil(entries.length / 5));
+        page = Math.min(page, pages - 1);
         list.replaceChildren(
-            ...entries.map((entry, i) => {
-                const row = document.createElement("p");
-                row.style.cssText = `margin:4px 0;padding:8px;background:#ffffff10;border-left:5px solid ${colorsOf(portals[i % 9])[0]}`;
+            ...entries.slice(page * 5, page * 5 + 5).map((entry, i) => {
+                const number = entries.length - (page * 5 + i),
+                    row = el("li", {
+                        className: entry.name === mine ? "mine" : "",
+                    });
+                const stamp = el("span", {
+                    className: "mof-stamp",
+                    textContent: number,
+                });
+                stamp.style.cssText = `background:${colorsOf(portals[number % 9])[0]};color:#fff;outline-color:${colorsOf(portals[number % 9])[0]}`;
                 row.append(
-                    Object.assign(document.createElement("strong"), {
-                        textContent: entry.name,
-                    }),
-                    Object.assign(document.createElement("small"), {
-                        textContent: ` · ${when.format(new Date(entry.at))}`,
+                    stamp,
+                    el("strong", { textContent: `@${entry.name}` }),
+                    el("time", {
+                        textContent: when.format(new Date(entry.at)),
                     }),
                 );
                 return row;
             }),
         );
         if (!entries.length)
-            list.textContent = "Belum ada yang menulis. Jadilah yang pertama.";
+            list.append(
+                el("li", {
+                    textContent:
+                        "Halaman ini masih kosong. Jadilah tamu pertama.",
+                }),
+            );
+        const prev = button("‹", "", () => {
+                page--;
+                render_();
+            }),
+            next_ = button("›", "", () => {
+                page++;
+                render_();
+            });
+        prev.disabled = page === 0;
+        next_.disabled = page === pages - 1;
+        pager.replaceChildren(
+            prev,
+            el("span", {
+                textContent: `Halaman ${page + 1} dari ${pages} · ${entries.length} tamu`,
+            }),
+            next_,
+        );
+        const signed = mine !== null;
+        field.hidden = send_.hidden = signed;
+        field.style.display = signed ? "none" : "";
+        lead.textContent = signed
+            ? `✔ Terima kasih, @${mine}. Namamu sudah tercatat.`
+            : "Tinggalkan username IG kamu";
     };
     const send = async () => {
-        if (!input.value.trim()) return;
+        if (!input.value || send_.disabled) return;
+        send_.disabled = true;
+        note.textContent = "";
         const token = decodeURIComponent(
             document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? "",
         );
@@ -1557,39 +1644,48 @@ async function guestbook() {
                 },
                 body: JSON.stringify({ name: input.value }),
             });
-            if (!reply.ok) throw new Error(reply.status);
-            show_(await reply.json());
-            note.textContent = "Namamu sudah tercatat.";
-            input.value = "";
+            const result = await reply.json();
+            if (!reply.ok)
+                throw new Error(
+                    reply.status === 429
+                        ? "Terlalu sering. Tunggu sebentar."
+                        : result.message,
+                );
+            ({ entries, mine } = result);
+            page = 0;
             sfx("pickup");
-        } catch {
-            note.textContent =
-                "Belum tersimpan. Pakai huruf dan angka saja, lalu coba lagi sebentar.";
+            render_();
+        } catch (error) {
+            note.textContent = error.message || "Belum tersimpan. Coba lagi.";
         }
+        send_.disabled = false;
     };
+    const send_ = button(
+        "✎ Tulis namaku",
+        "background:#f4c56b;color:#201634;font-weight:bold",
+        send,
+    );
     input.addEventListener("keydown", (e) => {
         if (e.key === "Enter") send();
     });
+    box.prepend(el("small", { textContent: "Festival Map of Feelings" }));
     box.append(
-        input,
-        button(
-            "Tulis di buku tamu",
-            "margin:6px;background:#f4c56b;color:#201634;font-weight:bold",
-            send,
-        ),
+        lead,
+        field,
+        send_,
         note,
         list,
-        button("Tutup", "margin:4px", close),
+        pager,
+        button("Tutup buku", "", close),
     );
     sfx("paper");
     try {
-        show_(
-            await (
-                await fetch(url, { headers: { Accept: "application/json" } })
-            ).json(),
-        );
+        ({ entries, mine } = await (
+            await fetch(url, { headers: { Accept: "application/json" } })
+        ).json());
+        render_();
     } catch {
-        list.textContent = "Daftar tamu belum bisa dimuat.";
+        note.textContent = "Daftar tamu belum bisa dimuat.";
     }
 }
 const label_ = (text, x, y) =>
