@@ -644,6 +644,7 @@ function fragment(x, y) {
         if (!finished && !item.locked && near(x, y)) {
             finished = true;
             sfx("win");
+            track("finish");
             item.hidden = true;
             if (!done.includes(slug)) done.push(slug);
             try {
@@ -1395,6 +1396,7 @@ function artPopup(key) {
     link.style.cssText =
         "display:block;margin:8px 0;padding:10px;background:#1db954;color:#07150c;font-weight:bold;text-decoration:none";
     const listen = button("▶ Putar cuplikan", "margin:4px", () => {
+        track("play", key);
         music.src = music.src.replace(
             /[^/]+\.mp3$/,
             `${song.audio ?? "landing"}.mp3`,
@@ -1523,10 +1525,12 @@ function achievement(only) {
             href: URL.createObjectURL(file),
             download: file.name,
         }).click();
-    const share = () =>
+    const share = () => (
+        track("share", key ?? (festival ? "festival" : "hub")),
         file && navigator.canShare?.({ files: [file] })
             ? navigator.share({ files: [file] }).catch(() => {})
-            : save();
+            : save()
+    );
     const main = button("◎ Bagikan ke Story", "", share);
     main.className = "mof-main";
     box.append(
@@ -1836,6 +1840,32 @@ function readNotes() {
     sfx("pickup");
     say(`Kenangan ${read}/${notes.length}: ${note.text}`);
 }
+
+// Catatan anonim untuk dashboard; kegagalan tidak mengganggu game.
+function track(event, key = slug ?? (festival ? "festival" : "hub")) {
+    const token = decodeURIComponent(
+        document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1] ?? "",
+    );
+    fetch(data.hubUrl.replace(/\/jelajah.*$/, "/jejak"), {
+        method: "POST",
+        keepalive: true,
+        headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-XSRF-TOKEN": token,
+        },
+        body: JSON.stringify({ event, key }),
+    }).catch(() => {});
+}
+track("view");
+document.addEventListener("click", (e) => {
+    const link = e.target.closest?.('a[target="_blank"]');
+    if (!link) return;
+    const song = Object.keys(all).find((key) =>
+        link.closest(".mof-card, div")?.textContent.includes(all[key].title),
+    );
+    track("spotify", slug ?? song ?? "festival");
+});
 
 const worlds = {
     festival() {
@@ -4258,6 +4288,7 @@ function play() {
     if (!muted) music.play().catch(() => {});
 }
 function playSong() {
+    track("play", slug);
     const [a, b, c] = colorsOf(slug);
     const { box, close } = modal(world.title);
     box.style.cssText += `;max-width:380px;border-color:${a};background:linear-gradient(rgb(14 11 32 / .72), rgb(14 11 32 / .94)), linear-gradient(135deg, ${a}, ${b}, ${c})`;
